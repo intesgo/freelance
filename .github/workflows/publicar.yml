@@ -1,6 +1,6 @@
 # ══ Publicación precompilada (comité 1.1 + 6.1) ══
-# En cada push a main: compila las 5 apps (JSX → JS plano) y publica en la rama
-# gh-pages. Si alguna app no compila, NO se publica (protege producción).
+# En cada push a main: prueba (en 4 máquinas a la vez), compila las 5 apps (JSX → JS plano)
+# y publica en la rama gh-pages. Si alguna app no compila, NO se publica (protege producción).
 # El fuente NO cambia: se sigue editando main como siempre.
 name: Publicar apps precompiladas
 
@@ -12,25 +12,22 @@ permissions:
   contents: write
 
 jobs:
-  compilar-y-publicar:
+  # ══ 1) Chequeo rápido de versión (13 ago) · corre en SEGUNDOS, antes de todo ══
+  # Si tocaste una app o sw.js pero NO subiste VERSION.n / CACHE respecto de lo YA publicado,
+  # se detiene AQUÍ y avisa: publicar sin subir esos números deja el cambio invisible
+  # (la barra «Actualizar» no sale). Reglas del CLAUDE.md §4.
+  # Falla-cerrado solo ante un problema confirmado; ante cualquier duda de infra, deja pasar.
+  chequeo-version:
     runs-on: ubuntu-latest
     steps:
       - name: Traer el fuente
         uses: actions/checkout@v4
         with:
           fetch-depth: 2   # dos commits: para diferenciar HEAD^..HEAD (qué archivos cambió este push)
-
       - name: Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: 'npm'   # reusa el caché de npm (hay package-lock.json): npm ci baja de ~1-2 min a segundos
-
-      # ══ Chequeo rápido de versión (13 ago) · corre en SEGUNDOS, antes de npm ci y de la batería ══
-      # Si tocaste una app o sw.js pero NO subiste VERSION.n / CACHE respecto de lo YA publicado,
-      # se detiene AQUÍ (no espera ~6 min de pruebas) y avisa: publicar sin subir esos números deja
-      # el cambio invisible (la barra «Actualizar» no sale). Reglas del CLAUDE.md §4.
-      # Falla-cerrado solo ante un problema confirmado; ante cualquier duda de infra, deja pasar.
       - name: Chequeo rápido de versión (falla en segundos)
         run: |
           git fetch origin gh-pages --depth=1 || true
@@ -39,19 +36,50 @@ jobs:
           LIVE_SW="$(git show FETCH_HEAD:sw.js 2>/dev/null || true)" \
           node scripts/chequeo_version.js
 
-      - name: Instalar lo que piden las pruebas y el compilador
+  # ══ 2) Las pruebas, repartidas en 4 máquinas A LA VEZ (29 nov 2026) ══
+  # Antes corrían todas en una sola máquina (~5½ min). Ahora cada máquina corre un
+  # cuarto (PRUEBAS_PARTE, reparto por peso en pruebas.js): entre las 4 corren TODAS
+  # las pruebas, sin quitar ninguna. Si UNA sola falla, no se publica nada.
+  # Se usa "rapido": sin los arneses que necesitan navegador.
+  pruebas:
+    needs: chequeo-version
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true      # si una parte falla, se cancelan las demás: no tiene sentido esperar
+      matrix:
+        parte: [1, 2, 3, 4]
+    steps:
+      - name: Traer el fuente
+        uses: actions/checkout@v4
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'   # reusa el caché de npm (hay package-lock.json): npm ci en segundos
+      - name: Instalar lo que piden las pruebas
         run: npm ci
-
-      # ══ Las pruebas van ANTES de compilar (26 jul) ══
-      # Antes este robot solo compilaba: si compilaba, publicaba, aunque una
-      # prueba estuviera fallando. Una app rota podía salir a la calle porque
-      # a alguien se le olvidó correr un comando. Ahora si algo falla, se
-      # detiene aquí y NO se publica nada.
-      # Se usa "rapido": sin los dos arneses que necesitan navegador.
-      - name: Pasar las pruebas (falla = no publica)
+      - name: Pasar las pruebas · parte ${{ matrix.parte }} de 4 (falla = no publica)
         run: node pruebas/pruebas.js rapido
         env:
-          PRUEBAS_CARRILES: 4   # alinea los carriles a los vCPU del runner (4) y evita sobre-suscripción (antes 6 fijo)
+          PRUEBAS_PARTE: ${{ matrix.parte }}/4
+          PRUEBAS_CARRILES: 4   # alinea los carriles a los vCPU del runner (4)
+
+  # ══ 3) Compilar y publicar · SOLO si pasaron las 4 partes ══
+  compilar-y-publicar:
+    needs: pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - name: Traer el fuente
+        uses: actions/checkout@v4
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Instalar lo que pide el compilador
+        run: npm ci
 
       - name: Compilar las 5 apps (falla = no publica)
         run: node scripts/compilar.js
