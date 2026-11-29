@@ -289,7 +289,22 @@ async function principal() {
   const todas = grupos.flatMap(g => g.tareas.map(t => ({ t, visor:g.visor })));
   /* Se arranca por las pesadas. El ORDEN DE IMPRESIÓN no cambia: más abajo se
      recorre `grupos`, que sigue en el orden del plan. */
-  const enParalelo = todas.filter(x => !x.visor).map(x => x.t).sort((a,b) => pesoDe(b) - pesoDe(a));
+  let enParalelo = todas.filter(x => !x.visor).map(x => x.t).sort((a,b) => pesoDe(b) - pesoDe(a));
+  /* ══ PARTES · 29 nov 2026 ══ El robot reparte la batería en N máquinas a la vez
+     (PRUEBAS_PARTE="k/N"). Reparto fijo por peso: cada prueba va a la parte con menos
+     segundos acumulados (las pesadas primero), así las N terminan casi juntas. Cada
+     parte corre SOLO las suyas; entre todas corren TODAS, sin quitar ninguna.
+     Las del visor (si las hay) van en la parte 1. Sin la variable: todo, como siempre. */
+  const mParte = String(process.env.PRUEBAS_PARTE || "").match(/^(\d+)\/(\d+)$/);
+  if (mParte && Number(mParte[2]) > 1) {
+    const k = Number(mParte[1]), N = Number(mParte[2]);
+    const carga = Array(N).fill(0), mias = new Set();
+    enParalelo.forEach(t => { let i = 0; for (let j = 1; j < N; j++) if (carga[j] < carga[i]) i = j;
+      carga[i] += pesoDe(t); if (i === k - 1) mias.add(t); });
+    todas.forEach(x => { if (!mias.has(x.t) && !(k === 1 && x.visor)) x.t.estado = "otra_parte"; });
+    enParalelo = enParalelo.filter(t => mias.has(t));
+    console.log(gris("  · parte " + k + " de " + N + ": " + enParalelo.length + " pruebas (las demás corren en las otras partes)"));
+  }
   await enCarriles(enParalelo, CARRILES);
   await enCarriles(todas.filter(x =>  x.visor).map(x => x.t), 1);
 
@@ -298,6 +313,7 @@ async function principal() {
     console.log("\n" + g.que);
     if (g.nota) { console.log(gris("  (·) " + g.nota)); continue; }
     for (const t of g.tareas) {
+      if (t.estado === "otra_parte") continue;
       if (t.estado === "falta") { saltadas++; console.log(gris("  · " + t.arnes + ": no está en esta carpeta")); }
       else if (t.estado === "bien") { bien++; console.log(verde("  ✓ ") + t.etiqueta + gris("  " + t.resumen)); }
       else { mal++; fallos.push({ etiqueta:t.etiqueta, detalle:t.detalle }); console.log(rojo("  ✗ ") + t.etiqueta + "\n     " + t.detalle); }
