@@ -65,6 +65,8 @@
   ::-webkit-scrollbar-track{background:#e3e7ea}
   ::-webkit-scrollbar-thumb{background:#1f2a30;border-radius:6px;border:2px solid #e3e7ea}
   ::-webkit-scrollbar-thumb:hover{background:#000}
+  .sb-sin-barra{scrollbar-width:none;-ms-overflow-style:none}
+  .sb-sin-barra::-webkit-scrollbar{display:none;width:0;height:0}
   html{scrollbar-color:#1f2a30 #e3e7ea}
   button:active:not([disabled]){transform:translateY(1px)}
   /* PED_NUMERO_Y_MODAL · realce suave de la fila de pedido (clic abre el modal de solo lectura) */
@@ -2622,7 +2624,9 @@ function Sidebar({ active, onNav, secciones, usuario, empresa, onSalir, onCambia
   };
 
   return (
-    <div style={{ width: estaContraido?68:248, background:SB.bg, display:"flex", flexDirection:"column", height:"100vh", overflowY:"auto", flexShrink:0, transition:"width .18s ease" }}>
+    /* SIN_BARRAS_MENU · 29/11/2026: el menú lateral ya no muestra barras de desplazamiento (ni vertical ni horizontal);
+       la lista de módulos sigue bajando con la rueda o el dedo. */
+    <div style={{ width: estaContraido?68:248, background:SB.bg, display:"flex", flexDirection:"column", height:"100vh", overflow:"hidden", flexShrink:0, transition:"width .18s ease" }}>
       {estaContraido ? (
         /* ── MENU_CONTRAIDO · solo iconos (escritorio) ── */
         <>
@@ -2636,7 +2640,7 @@ function Sidebar({ active, onNav, secciones, usuario, empresa, onSalir, onCambia
               <Ico name="search" size={18} color={SB.txt} />
             </button>
           </div>
-          <nav aria-label="Módulos" style={{ flex:1, padding:"6px 0", overflowY:"auto", display:"flex", flexDirection:"column", alignItems:"center", gap:2 }}>
+          <nav aria-label="Módulos" className="sb-sin-barra" style={{ flex:1, minHeight:0, padding:"6px 0", overflowY:"auto", overflowX:"hidden", display:"flex", flexDirection:"column", alignItems:"center", gap:2 }}>
             {gruposVisibles.flatMap(g=>g.items).map(s => {
               const on = s.key === active;
               return (
@@ -2687,7 +2691,7 @@ function Sidebar({ active, onNav, secciones, usuario, empresa, onSalir, onCambia
             </div>
           </div>
 
-          <nav aria-label="Módulos" style={{ flex:1, padding:"12px 10px", overflowY:"auto" }}>
+          <nav aria-label="Módulos" className="sb-sin-barra" style={{ flex:1, minHeight:0, padding:"12px 10px", overflowY:"auto", overflowX:"hidden" }}>
             {buscando ? (
               /* Buscando: todos los grupos con coincidencias, abiertos, solo con los ítems que coinciden.
                  No se toca `abiertos` (el acordeón vuelve tal cual al vaciar el campo). */
@@ -2772,7 +2776,7 @@ function Sidebar({ active, onNav, secciones, usuario, empresa, onSalir, onCambia
 // ── Header del área de contenido ──
 function Header({ titulo, sub, accion, ayuda, icon, izq, der }) {   /* WEB-01 · el icono de la sección va al título de la cabecera
    CABECERA_UNA_LINEA · 29/11/2026 (opción 2 aprobada por el dueño): título y subtítulo en una sola línea
-   delgada; sin la fila de módulos abiertos arriba (los 5 más usados van en la barra de abajo). */
+   delgada; sin la fila de módulos abiertos arriba (van abajo como pestañas tipo Excel: PestanasAbajo). */
   return (
     <div style={{ background:COLOR.header, padding:"8px 20px", borderBottom:`1px solid ${COLOR.border}`, display:"flex", alignItems:"center", gap:12, flexShrink:0, minHeight:52 }}>
       {izq}
@@ -2799,34 +2803,34 @@ function Header({ titulo, sub, accion, ayuda, icon, izq, der }) {   /* WEB-01 ·
   );
 }
 
-/* DOCK_MODULOS · 29/11/2026 · como en INTESGOSYS: barra oscura abajo con los 5 módulos que más usa
-   esta persona en este equipo (cuenta cada vez que abre un módulo; se guarda en el navegador). El
-   abierto va en verde con una raya corta. Rectangular (radio 12 < 16: sin píldoras). */
-const DOCK_KEY = "freelance_web_dock_usos_v1";
-const DOCK_SEMILLA = ["pedidos","clientes","cobranza","comisiones","catalogo"];
+/* PESTANAS_ABAJO · 29/11/2026 (pedido del dueño, como INTESGOSYS): abajo, pestañas estilo hojas de Excel con
+   los módulos que la persona va abriendo. Tocar una pestaña vuelve a esa pantalla; la × la cierra (la última no
+   se cierra). Reemplaza la barra oscura de los 5 más usados (DockModulos). Rectangular, sin píldoras. */
+const DOCK_KEY = "freelance_web_dock_usos_v1";   // cuenta de usos (la sigue usando el menú lateral)
 function leerUsosDock(){ try{ const g = JSON.parse(localStorage.getItem(DOCK_KEY) || "{}"); return (g && typeof g==="object") ? g : {}; }catch(e){ return {}; } }
 function guardarUsosDock(u){ try{ localStorage.setItem(DOCK_KEY, JSON.stringify(u)); }catch(e){} }
-function DockModulos({ usos, permitidas, activa, onNav }) {
-  const ok = permitidas.map(s => s.key);
-  const por = [...ok].filter(k => k !== "dashboard").sort((a, b) => ((usos[b]||0) - (usos[a]||0)) || (DOCK_SEMILLA.indexOf(a) < 0 ? 99 : DOCK_SEMILLA.indexOf(a)) - (DOCK_SEMILLA.indexOf(b) < 0 ? 99 : DOCK_SEMILLA.indexOf(b)));
-  const cinco = por.slice(0, 5);
-  if (cinco.length < 2) return null;
+function PestanasAbajo({ tabs, activa, onNav, onCerrar }) {
+  if (!tabs.length) return null;
+  const sola = tabs.length < 2;
   return (
-    <nav aria-label="Módulos más usados" style={{ flexShrink:0, position:"sticky", bottom:0, zIndex:50, display:"flex", justifyContent:"center", padding:"6px 10px calc(8px + env(safe-area-inset-bottom, 0px))", background:"linear-gradient(to top, "+COLOR.bg+" 70%, transparent)" }}>
-      <div style={{ display:"flex", width:"min(560px, 100%)", background:"#2a3731", borderRadius:12, padding:"6px 6px 2px" }}>
-        {cinco.map(k => {
-          const s = SECCIONES.find(x => x.key === k) || { label:k };
-          const on = k === activa;
-          return (
-            <button key={k} onClick={() => onNav(k)} title={s.label} aria-current={on ? "page" : undefined}
-              style={{ flex:"1 1 20%", minWidth:0, position:"relative", background:"none", border:"none", cursor:"pointer", display:"flex", flexDirection:"column", alignItems:"center", gap:3, padding:"4px 2px 8px", color: on ? "#4ade80" : "#cfd9d3", fontSize:11.5, fontWeight: on ? 700 : 500 }}>
-              <Ico name={s.ic} size={19} color="currentColor" />
-              <span style={{ maxWidth:"100%", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{s.label}</span>
-              {on && <span style={{ position:"absolute", bottom:0, left:"calc(50% - 12px)", width:24, height:3, borderRadius:2, background:"#4ade80" }} />}
-            </button>
-          );
-        })}
-      </div>
+    <nav aria-label="Módulos abiertos" className="sb-sin-barra" style={{ flexShrink:0, display:"flex", alignItems:"flex-start", gap:2, overflowX:"auto", overflowY:"hidden", background:"#dfe5e2", borderTop:`1px solid ${COLOR.border}`, padding:"0 8px calc(4px + env(safe-area-inset-bottom, 0px))" }}>
+      {tabs.map(k => {
+        const s = SECCIONES.find(x => x.key === k) || { label:k };
+        const on = k === activa;
+        return (
+          <div key={k} role="tab" aria-selected={on} onClick={() => onNav(k)} title={s.label}
+            style={{ flexShrink:0, display:"flex", alignItems:"center", gap:6, cursor:"pointer", maxWidth:200, marginTop: on ? -1 : 0,
+                     padding:"6px 8px 6px 12px", background: on ? "#fff" : "#eef2f0", color: on ? COLOR.text : COLOR.muted,
+                     border:`1px solid ${COLOR.border}`, borderTop: on ? "1px solid #fff" : `1px solid ${COLOR.border}`,
+                     borderBottom: on ? `3px solid ${COLOR.teal}` : `1px solid ${COLOR.border}`, borderRadius:"0 0 6px 6px",
+                     fontSize:12.5, fontWeight: on ? 700 : 500 }}>
+            {s.ic && <Ico name={s.ic} size={14} color="currentColor" />}
+            <span style={{ overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{s.label}</span>
+            {!sola && <button aria-label={"Cerrar " + s.label} title="Cerrar" onClick={e => { e.stopPropagation(); onCerrar(k); }}
+              style={{ border:"none", background:"none", cursor:"pointer", color:COLOR.muted, fontSize:14, lineHeight:1, padding:"0 2px" }}>×</button>}
+          </div>
+        );
+      })}
     </nav>
   );
 }
@@ -24100,7 +24104,7 @@ function App() {
   const tabsVisibles = tabs.filter(k => sesion.secciones.includes(k));
 
   return (
-    /* DOCK_MODULOS · alto fijo de pantalla: el contenido baja por dentro y la barra de abajo queda siempre a la vista */
+    /* PESTANAS_ABAJO · alto fijo de pantalla: el contenido baja por dentro y las pestañas de abajo quedan siempre a la vista */
     <div style={{ display:"flex", height:"100vh", overflow:"hidden" }}>
       {esMovil ? (
         <>
@@ -24137,7 +24141,7 @@ function App() {
             {contenidoDe(seccionOk)}
           </GuardiaError>
         </div>
-        <DockModulos usos={usos} permitidas={permitidas} activa={seccionOk} onNav={navegar} />
+        <PestanasAbajo tabs={tabsVisibles} activa={seccionOk} onNav={navegar} onCerrar={cerrarTab} />
       </div>
       {/* Panel lateral de avisos (drawer derecha → izquierda) */}
       <PanelAvisos abierto={avisosAbierto} onCerrar={()=>setAvisosAbierto(false)} />
