@@ -5,10 +5,11 @@
 > No re-listar como pendiente lo que el dueño ya dio por resuelto.
 
 ## Versiones publicadas (29/11/2026)
-- Sistema Web **b260** · caché **freelance-v374** · freelance-completo v488 · Comisionista v198 · socio v64 · proveedor v79 · transportista v39.
+- Sistema Web **b261** · caché **freelance-v375** · freelance-completo v488 · Comisionista v198 · socio v64 · proveedor v79 · transportista v39.
 - Robot: pruebas en 8 máquinas (~1¾ min por publicación). Vista previa: push a cualquier rama → intesgo.app/prueba/ (~1 min).
 
 ## Lo último que se hizo (29/11/2026)
+- Cabecera y barra de abajo (Sistema Web, b261, opción 2): cabecera en una sola línea (menú, campana y Salir dentro); se quitó la fila de módulos abiertos; barra oscura abajo con los 5 módulos más usados (`DockModulos`, cuenta en el navegador `freelance_web_dock_usos_v1`); pantalla de alto fijo (el contenido baja por dentro). En Comisiones las 4 cifras van en la fila de pestañas (`cifrasA`/`datosA`).
 - Comisiones (Sistema Web, b260): opción A aprobada — filtros rectangulares año/mes/proveedor/estado/Real-Estimado, 4 cifras, tabla mes → cliente → factura; pestañas Comisiones + Rentabilidad; barra de desplazamiento oscura en todo el Sistema Web.
 - Base: 335 comisiones históricas de San Agustín (`COM-HIST-…`, sub FRL-RR) con columna `fuente_monto` real/estimado y nota; 109 marcadas Pagadas según las NC.
 - Pedidos (Sistema Web): buscador por palabras sueltas, en cualquier orden y sin tildes (b259).
