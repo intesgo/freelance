@@ -80,6 +80,11 @@ compilador y las pruebas, y muestra el **mapa del Sistema Web** (módulo → com
 líneas → pruebas que lo cubren). Para una sola pantalla: `node scripts/mapa.js pedidos`.
 Úsalo en vez de buscar a mano en los ~2 MB de `sistema-web.html`.
 
+**Arranque automático (29/11/2026):** `.claude/settings.json` corre `scripts/arranque.sh` al abrir
+cada sesión y muestra el mapa y **`docs/ESTADO.md`** (versiones, lo último hecho, pendientes).
+**Al terminar cada tarea, actualiza `docs/ESTADO.md`** en el mismo cambio (o en uno aparte: por ser
+documentación no dispara el robot).
+
 - **Cambios grandes o ambiguos:** primero **pregunta** con opciones cortas (2–4) antes de
   ejecutar.
 - **Cambios pequeños y claros:** hazlos directo, sin dar vueltas.
