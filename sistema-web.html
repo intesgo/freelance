@@ -582,7 +582,7 @@ const ordUso = (cat, lista) => {
 /* ══ SELLO DE VERSIÓN ══
    Formato del proyecto: "Versión DD mmm YYYY bN · descripción".
    Se muestra al pie del menú lateral para saber siempre qué copia se está probando. */
-const VERSION = { n:"260", fecha:"29 nov 2026", desc:"Comisiones · ahora se ven todos los meses desde sep-2024 (antes se cortaba en 300 comisiones). Mes a mes suma la columna «De eso, estimado». En la pestaña Comisiones cada una dice si su monto es Real (lo reporta la piladora) o Estimado (tarifa por quintal, a revisar), con su nota; filtro Real/Estimado, fecha completa y «Ver más». No cambió ningún permiso." };
+const VERSION = { n:"260", fecha:"29 nov 2026", desc:"Comisiones · ahora se ven todos los meses desde sep-2024 (antes se cortaba en 300 comisiones). Mes a mes suma la columna «De eso, estimado». En la pestaña Comisiones cada una dice si su monto es Real (lo reporta la piladora) o Estimado (tarifa por quintal, a revisar), con su nota; filtro Real/Estimado, fecha completa y «Ver más». Filtro por mes en Comisiones y por año en Mes a mes; tocar un mes abre sus comisiones. No cambió ningún permiso." };
 if(typeof window!=="undefined") window.__APPVER = VERSION.n;
 
 /* ══ AYUDA POR MÓDULO (campanilla del encabezado) ══
@@ -19834,6 +19834,8 @@ function ComisionesWeb({ usuario }) {
   const [fEst, setFEst] = useState("todas");
   const [fFue, setFFue] = useState("todas");   /* COM_HIST · Real / Estimado */
   const [nVer, setNVer] = useState(60);        /* COM_HIST · «Ver más» de 60 en 60 */
+  const [fMes, setFMes] = useState("todos");   /* COM_MES · filtro por mes (AAAA-MM) en la pestaña Comisiones */
+  const [fAnio, setFAnio] = useState("todos"); /* COM_MES · filtro por año en Mes a mes */
   const r2c = n => Math.round(n*100)/100;
   const estadoCom = (c) => c.fPago ? "pagada" : c.fConf ? "liberada" : c.fCliPago ? "cliente_pago" : "generada";
   const EST_COM = {
@@ -19864,7 +19866,8 @@ function ComisionesWeb({ usuario }) {
       pag: r2c(comReg.filter(c=>c.fPago && c.fPago.slice(0,7)===m).reduce((s,c)=>s+c.monto,0)),
       pend: r2c(comReg.filter(c=>c.fGen.slice(0,7)===m && !c.fPago).reduce((s,c)=>s+c.monto,0)),
     });
-    const filas = meses.map(fila);
+    const aniosM = [...new Set(meses.map(m=>m.slice(0,4)))];   /* COM_MES */
+    const filas = meses.filter(m => fAnio==="todos" || m.slice(0,4)===fAnio).map(fila);
     const actual = filas.find(f=>f.m===mesActual) || { gen:0, pag:0 };
     const libPorCobrar = r2c(comReg.filter(c=>c.fConf && !c.fPago).reduce((s,c)=>s+c.monto,0));
     const enEspera = r2c(comReg.filter(c=>!c.fConf && !c.fPago).reduce((s,c)=>s+c.monto,0));
@@ -19882,6 +19885,12 @@ function ComisionesWeb({ usuario }) {
           {tarjetaC("En espera de confirmación", money(enEspera), "Ni el cobro ni el depósito liberan", "#b07d1a")}
           {tarjetaC("Pagado este mes", money(actual.pag), "Ya en tu bolsillo", COLOR.green)}
         </div>
+        <div style={{ display:"flex", gap:8, marginBottom:12, flexWrap:"wrap", alignItems:"center" }}>   {/* COM_MES · filtro por año */}
+          {["todos",...aniosM].map(a => (
+            <button key={a} onClick={()=>setFAnio(a)} style={{ border:"none", cursor:"pointer", borderRadius:20, padding:"7px 13px", fontSize:12, fontWeight:700, background: fAnio===a?COLOR.tealDark:"#f3f5f7", color: fAnio===a?"#fff":COLOR.text }}>{a==="todos"?"Todos los años":a}</button>
+          ))}
+          <span style={{ fontSize:11.5, color:COLOR.muted }}>Toca un mes para ver sus comisiones</span>
+        </div>
         <div style={{ background:"#fff", border:`1px solid ${COLOR.border}`, borderRadius:12, overflow:"hidden" }}>
           <div style={{ display:"grid", gridTemplateColumns:GM, gap:10, padding:"11px 16px", background:"#F7F9FB", borderBottom:`1px solid ${COLOR.border}`, fontSize:11, fontWeight:700, color:COLOR.muted, textTransform:"uppercase", letterSpacing:.3 }}>
             <span>Mes</span><span style={{textAlign:"right"}}>Generadas</span><span style={{textAlign:"right"}} title="Parte de lo generado calculada por tarifa por quintal: hay que revisarla">De eso, estimado</span><span style={{textAlign:"right"}}>Liberadas</span><span style={{textAlign:"right"}}>Pagadas</span><span style={{textAlign:"right"}}>Pendiente del mes</span><span style={{textAlign:"center"}}>vs anterior</span>
@@ -19890,7 +19899,7 @@ function ComisionesWeb({ usuario }) {
             const ant = filas[i+1];
             const dif = ant && ant.gen>0 ? Math.round((f.gen-ant.gen)/ant.gen*100) : null;
             return (
-              <div key={f.m} style={{ display:"grid", gridTemplateColumns:GM, gap:10, alignItems:"center", padding:"12px 16px", borderTop: i>0?`1px solid ${COLOR.border}`:"none", background: f.m===mesActual?COLOR.tealLight:"#fff" }}>
+              <div key={f.m} onClick={()=>{ setFMes(f.m); setNVer(60); setCTab("coms"); }} title="Ver las comisiones de este mes" style={{ cursor:"pointer", display:"grid", gridTemplateColumns:GM, gap:10, alignItems:"center", padding:"12px 16px", borderTop: i>0?`1px solid ${COLOR.border}`:"none", background: f.m===mesActual?COLOR.tealLight:"#fff" }}>
                 <span style={{ fontSize:13, fontWeight:800 }}>{mesTxt(f.m)}{f.m===mesActual?" · en curso":""}</span>
                 <b className="num" style={{ textAlign:"right", color:COLOR.teal }}>{money(f.gen)}</b>
                 <span className="num" style={{ textAlign:"right", fontWeight:700, color:f.est>0?"#b45309":COLOR.muted }}>{f.est>0?money(f.est):"—"}</span>
@@ -19909,7 +19918,9 @@ function ComisionesWeb({ usuario }) {
   const vistaComs = () => {
     const provsC = [...new Set(comReg.map(c=>c.prov))];
     const lista = comReg.filter(c => (fProv==="todos"||c.prov===fProv) && (fEst==="todas"||estadoCom(c)===fEst)
-      && (fFue==="todas" || (fFue==="estimado" ? c.fuente==="estimado" : c.fuente!=="estimado")));   /* COM_HIST */
+      && (fFue==="todas" || (fFue==="estimado" ? c.fuente==="estimado" : c.fuente!=="estimado"))   /* COM_HIST */
+      && (fMes==="todos" || (c.fGen||"").slice(0,7)===fMes));   /* COM_MES */
+    const mesesC = [...new Set(comReg.map(c => (c.fGen||"").slice(0,7)).filter(Boolean))].sort().reverse();
     const fechaC = (f) => f ? f.split("-").reverse().join("/") : "—";
     const GL = "76px 86px minmax(160px,1.3fr) minmax(120px,1fr) 92px minmax(210px,1.6fr) 96px";
     return (
@@ -19929,6 +19940,10 @@ function ComisionesWeb({ usuario }) {
           {[["todas","Real y estimado"],["real","Solo reales"],["estimado","Solo estimados (a revisar)"]].map(([k,t]) => (
             <button key={k} onClick={()=>{ setFFue(k); setNVer(60); }} style={{ border:"none", cursor:"pointer", borderRadius:20, padding:"7px 12px", fontSize:11.5, fontWeight:700, background: fFue===k?COLOR.tealDark:"#f3f5f7", color: fFue===k?"#fff":COLOR.text }}>{t}</button>
           ))}
+          <select value={fMes} onChange={e=>{ setFMes(e.target.value); setNVer(60); }} style={{ border:`1px solid ${COLOR.border}`, borderRadius:20, padding:"7px 12px", fontSize:12, fontWeight:700, background:"#fff" }}>   {/* COM_MES */}
+            <option value="todos">Todos los meses</option>
+            {mesesC.map(m => <option key={m} value={m}>{mesTxt(m)}</option>)}
+          </select>
           <span style={{ fontSize:11.5, color:COLOR.muted }}>{lista.length} comisión(es) · {money(lista.reduce((s,c)=>s+c.monto,0))}</span>
         </div>
         <div style={{ background:"#fff", border:`1px solid ${COLOR.border}`, borderRadius:12, overflow:"hidden" }}>
