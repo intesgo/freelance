@@ -35,15 +35,18 @@ const esperar = (ms) => new Promise(r => setTimeout(r, ms || 80));
 
 /* Dos pedidos: uno FACTURADO (pestaña «Por despachar») con N.º N-777, y uno
    INGRESADO (Pendientes). El primero es de «Supermercado Castillo». */
+/* Fechas RELATIVAS a hoy: la lista solo muestra los últimos 60 días; con fechas fijas
+   la prueba se vencía sola al pasar el tiempo (29/11/2026). */
+const hace = (d) => new Date(Date.now() - d*864e5).toISOString();
 const PEDIDOS_BD = [
   { ped_id:"PED-777", cli_id:"CLI-CAS", sub_id:"USR-9", prov_cod:"PROV-1", ciudad:"Quito",
     estado:"facturado", estado_comercial:"facturado", estado_logistico:null, factura:"F-9001",
-    condicion:"credito", creado:"2026-08-20T10:00:00Z", es_demo:false, numero_pedido:"N-777",
+    condicion:"credito", creado:hace(9), es_demo:false, numero_pedido:"N-777",
     clientes:{ nombre:"Supermercado Castillo", razon_social:"Pedro Castillo Rosero", tipo:"Natural" },
     proveedores:{ nombre:"Piladora Uno" } },
   { ped_id:"PED-100", cli_id:"CLI-OTRO", sub_id:"USR-9", prov_cod:"PROV-1", ciudad:"Guayaquil",
     estado:"ingresado", estado_comercial:"ingresado", estado_logistico:null, factura:null,
-    condicion:"contado", creado:"2026-08-19T10:00:00Z", es_demo:false, numero_pedido:"N-100",
+    condicion:"contado", creado:hace(10), es_demo:false, numero_pedido:"N-100",
     clientes:{ nombre:"Tienda Norte", razon_social:"Tienda Norte S.A.", tipo:"Jurídica" },
     proveedores:{ nombre:"Piladora Uno" } },
 ];
