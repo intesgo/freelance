@@ -29,7 +29,7 @@ const nombreApp = ruta.split("/").pop();
 const html = fs.readFileSync(ruta, "utf-8");
 const jsx = html.match(/<script type="text\/babel"[^>]*>([\s\S]*?)<\/script>/)[1];
 
-const ESPERADAS = 6;
+const ESPERADAS = 7;
 const MUTANTES_ESPERADOS = 3;
 const esperar = (ms) => new Promise(r => setTimeout(r, ms || 80));
 
@@ -78,7 +78,11 @@ function partirOr(str) {
   if (cur) out.push(cur);
   return out;
 }
-const contiene = (val, like) => String(val==null?"":val).toLowerCase().indexOf(String(like).replace(/%/g,"").toLowerCase()) >= 0;
+/* BUSQ_PALABRAS · emula ILIKE de Postgres: % = cualquier texto, _ = una letra cualquiera. */
+const contiene = (val, like) => {
+  const pat = String(like).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*").replace(/_/g, ".");
+  return new RegExp("^" + pat + "$", "i").test(String(val==null?"":val));
+};
 function pasaClausula(row, cl) {
   const mIlike = cl.match(/^(\w+)\.ilike\.(.+)$/);
   if (mIlike) return contiene(row[mIlike[1]], mIlike[2]);
@@ -209,6 +213,12 @@ async function bateria(js, ruidoso) {
     const txt2 = corre(m, `window.__txt()`);
     comprobar("(A) buscar por nombre de cliente «Castillo» resuelve el id y lo encuentra",
       txt2.indexOf("N-777") >= 0 && txt2.indexOf("N-100") < 0);
+    // BUSQ_PALABRAS · palabras sueltas, en otro orden y sin tilde: «rosero pedro» encuentra «Pedro Castillo Rosero»
+    corre(m, `window.__buscar("rosero PEDRO")`);
+    await esperar(460); corre(m, `window.__flush()`);
+    const txt3 = corre(m, `window.__txt()`);
+    comprobar("(A) buscar palabras sueltas en otro orden («rosero PEDRO») encuentra al cliente",
+      txt3.indexOf("N-777") >= 0 && txt3.indexOf("N-100") < 0);
   }
 
   /* ───────── (B) RESPONSIVE · tarjetas en móvil ───────── */

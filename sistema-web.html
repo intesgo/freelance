@@ -167,11 +167,20 @@ function fechaVentanaPed(){ const d = new Date(hoyECWeb() + "T12:00:00"); d.setD
 async function resolverBusquedaPed(supa, texto) {
   const t = String(texto || "").trim();
   if (!t) return { cliIds:null, subIds:null };
-  const like = "%" + t.replace(/[%,()]/g, " ") + "%";   // se limpian los caracteres que rompen el .or de PostgREST
-  const [rc, ru] = await Promise.all([
-    supa.from("clientes").select("cli_id").or(`nombre.ilike.${like},razon_social.ilike.${like},ruc.ilike.${like}`).limit(300),
-    supa.from("usuarios").select("usr_id").ilike("nombre", like).limit(300),
-  ]);
+  /* BUSQ_PALABRAS · cada palabra se busca por separado y TODAS deben estar (en cualquier orden):
+     «PEDRO CASTILLO» encuentra «Pedro Rodrigo Castillo Rosero». En palabras de 4+ letras las vocales
+     y la ñ valen como comodín de 1 letra, para que «yanez» encuentre «Yánez». */
+  const palabras = t.replace(/[%,()_*]/g, " ").split(/\s+/).filter(w => w.length >= 2);
+  const patron = w => "%" + (w.length >= 4 ? w.replace(/[aeiouáéíóúüñ]/gi, "_") : w) + "%";
+  if (!palabras.length) return { cliIds:null, subIds:null };
+  let qc = supa.from("clientes").select("cli_id");
+  let qu = supa.from("usuarios").select("usr_id");
+  palabras.forEach(w => {
+    const like = patron(w);
+    qc = qc.or(`nombre.ilike.${like},razon_social.ilike.${like},ruc.ilike.${like}`);
+    qu = qu.ilike("nombre", like);
+  });
+  const [rc, ru] = await Promise.all([ qc.limit(300), qu.limit(300) ]);
   return {
     cliIds: ((rc && rc.data) || []).map(x => x.cli_id).filter(Boolean),
     subIds: ((ru && ru.data) || []).map(x => x.usr_id).filter(Boolean),
@@ -573,7 +582,7 @@ const ordUso = (cat, lista) => {
 /* ══ SELLO DE VERSIÓN ══
    Formato del proyecto: "Versión DD mmm YYYY bN · descripción".
    Se muestra al pie del menú lateral para saber siempre qué copia se está probando. */
-const VERSION = { n:"258", fecha:"12 sep 2026", desc:"Menú lateral (Sistema Web) · REORGANIZADO por uso, sin perder ningún módulo. Ahora arranca con «Inicio» arriba y los bloques en orden: VENTAS (pedidos, clientes y precios), FINANZAS (cartera, cobros y comisiones), OPERACIÓN (inventario, compras y logística), CATÁLOGO (productos, marcas y presentaciones) y ADMINISTRACIÓN (empresas, usuarios y auditoría); «Configuración» queda al pie. Cada bloque lleva un subtítulo que dice qué hay dentro. Al abrir solo se despliegan Ventas y Finanzas (lo más usado); los demás se abren con un clic y quedan como los dejaste. El módulo en el que estás abre su bloque solo. El buscador (Ctrl/⌘+K) encuentra cualquier módulo aunque su bloque esté cerrado. No cambió ningún módulo, permiso ni pantalla: solo el orden y los nombres del menú." };
+const VERSION = { n:"259", fecha:"29 nov 2026", desc:"Pedidos · el buscador ahora encuentra al cliente aunque escribas las palabras sueltas o en otro orden: «PEDRO CASTILLO» encuentra a «Pedro Rodrigo Castillo Rosero», y no importan las tildes («yanez» encuentra «Yánez»). Sigue buscando también por N.º de pedido, factura, RUC, proveedor y vendedor. No cambió ningún permiso ni otra pantalla." };
 if(typeof window!=="undefined") window.__APPVER = VERSION.n;
 
 /* ══ AYUDA POR MÓDULO (campanilla del encabezado) ══
