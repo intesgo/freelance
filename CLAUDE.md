@@ -104,6 +104,22 @@ node pruebas/pruebas.js Comisionista  # solo lo que toca esa app
 `rapido` deja fuera únicamente los arneses que necesitan navegador. Es exactamente lo
 que corre GitHub Actions, así que si pasa aquí, pasa allá.
 
+### Regla de pruebas por área (29/11/2026 · decisión del dueño)
+
+La batería completa (`rapido`, ~130 pruebas) tarda más de 20 minutos en las máquinas de las
+sesiones y ahí falla por tiempo de forma aleatoria. Por eso, **antes de fusionar basta con**:
+
+1. `node scripts/compilar.js` sin errores, y
+2. **las pruebas del área que tocaste** en verde, corridas una por una (`node pruebas/<arnés>.js`):
+   los arneses de esa pantalla/función **y** los atados a versión/caché (`test_cambios_419`,
+   `test_cambios_422`, `test_fe01_tarifas`, `test_fe03_pagos`, y los demás que validen la
+   versión que subiste). Para encontrarlos: `grep -ln "<nombre de la pantalla o función>" pruebas/`.
+
+La batería completa la corre **el robot de publicación** (`publicar.yml`) al fusionar a `main`, y
+si algo falla **no publica**: producción sigue protegida. Si el robot falla, se arregla enseguida.
+Si una prueba del área ya fallaba igual en `main` en tu máquina (y el robot de `main` está en verde),
+dilo en el PR con la salida real y sigue: es del entorno, no de tu cambio.
+
 ---
 
 ## 4. Al publicar: sube versión y caché (la barra "Actualizar")
@@ -188,7 +204,8 @@ permiso para fusionar ni publicar**:
 3. **Abre el Pull Request** y lo **fusiona a `main`** cuando esté verde. En este repo las
    pruebas de publicación corren **al hacer push a `main`** (`publicar.yml`), no sobre el PR:
    por eso "verde" = las pruebas locales pasan (el mismo `pruebas.js rapido` que corre el
-   robot) y el PR está limpio/mergeable. Si el robot falla tras el merge, **no publica** y
+   robot) y el PR está limpio/mergeable. **Desde el 29/11/2026 basta con las pruebas del área
+   (ver §3, «Regla de pruebas por área»)**; la batería completa la corre el robot. Si el robot falla tras el merge, **no publica** y
    hay que arreglarlo enseguida.
 4. **Confirma el deploy:** vigila la corrida de `publicar.yml` sobre `main` hasta que termine
    en verde y avisa que salió (o reporta el fallo con la salida real). No dar por hecho el
@@ -260,7 +277,8 @@ alcance, hace el cambio en las apps, valida y lleva a producción con el flujo c
 
 1. Español claro (Ecuador). 2. React en un solo HTML, sin vanilla y sin CDN nuevos.
 3. Sincroniza con `main` antes de empezar. 4. Grande/ambiguo → pregunta; pequeño/claro →
-hazlo. 5. Tras cada cambio: `node scripts/compilar.js` y `node pruebas/pruebas.js rapido`.
+hazlo. 5. Tras cada cambio: `node scripts/compilar.js` y **las pruebas del área tocada** (la batería
+completa la corre el robot al fusionar; §3).
 6. Al publicar: sube `VERSION` (HTML) y `CACHE` (`sw.js`), y **actualiza los arneses de
 versión/diseño en el mismo cambio**. 7. Cambios de código: **flujo completo sin pedir fusión**
 (crear → probar → fusionar → publicar → confirmar el deploy). 8. **La base no es tarea de
