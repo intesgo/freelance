@@ -75,6 +75,11 @@ git checkout main
 git pull origin main
 ```
 
+**Atajo (29/11/2026):** `bash scripts/arranque.sh` hace todo eso, instala lo que piden el
+compilador y las pruebas, y muestra el **mapa del Sistema Web** (módulo → componente →
+líneas → pruebas que lo cubren). Para una sola pantalla: `node scripts/mapa.js pedidos`.
+Úsalo en vez de buscar a mano en los ~2 MB de `sistema-web.html`.
+
 - **Cambios grandes o ambiguos:** primero **pregunta** con opciones cortas (2–4) antes de
   ejecutar.
 - **Cambios pequeños y claros:** hazlos directo, sin dar vueltas.
@@ -114,6 +119,9 @@ sesiones y ahí falla por tiempo de forma aleatoria. Por eso, **antes de fusiona
    los arneses de esa pantalla/función **y** los atados a versión/caché (`test_cambios_419`,
    `test_cambios_422`, `test_fe01_tarifas`, `test_fe03_pagos`, y los demás que validen la
    versión que subiste). Para encontrarlos: `grep -ln "<nombre de la pantalla o función>" pruebas/`.
+
+Las pruebas compilan con **esbuild** (unas 3 veces más rápidas que con Babel; ver `pruebas/rutas.js`).
+La publicación real sigue con Babel. Para forzar Babel en las pruebas: `PRUEBAS_BABEL=1`.
 
 La batería completa la corre **el robot de publicación** (`publicar.yml`) al fusionar a `main`, y
 si algo falla **no publica**: producción sigue protegida. Si el robot falla, se arregla enseguida.
