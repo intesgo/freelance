@@ -1,0 +1,62 @@
+# ══ Vista previa · intesgo.app/prueba/ (29 nov 2026 · decisión del dueño) ══
+# Para cambios de diseño/formato: cada push a una rama que NO sea main compila la
+# app (SIN pruebas, ~1 min) y la deja en intesgo.app/prueba/ para verla en el celular.
+# Así se ajusta rápido y la publicación oficial (main, con TODAS las pruebas) se hace
+# una sola vez al final. Los usuarios nunca ven /prueba/: la portada oficial no enlaza ahí.
+# OJO: /prueba/ usa la MISMA base de datos que producción (lo que se guarde ahí es real).
+# La publicación oficial reescribe gh-pages completo y borra /prueba/ (ya no hace falta).
+name: Vista previa (intesgo.app/prueba)
+
+on:
+  push:
+    branches-ignore: [main, gh-pages]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gh-pages        # la misma fila que la publicación oficial: nunca escriben a la vez
+  cancel-in-progress: false
+
+jobs:
+  vista-previa:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Traer el fuente de la rama
+        uses: actions/checkout@v4
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Instalar lo que pide el compilador
+        run: npm ci
+
+      - name: Compilar (sin pruebas · solo para ver)
+        run: node scripts/compilar.js
+
+      - name: Dejar la vista previa en /prueba/ de gh-pages
+        run: |
+          RAMA="${GITHUB_REF_NAME}"
+          git clone --depth 1 --branch gh-pages "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" gp
+          rm -rf gp/prueba && mkdir -p gp/prueba
+          cp -r dist/. gp/prueba/
+          rm -f gp/prueba/CNAME gp/prueba/vercel.json
+          # service worker MUDO en /prueba/: no guarda nada ni borra la caché de la app oficial
+          printf '%s\n' "self.addEventListener('install',()=>self.skipWaiting());" "self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));" > gp/prueba/sw.js
+          # cinta visible + no indexar, en cada pantalla
+          for f in $(find gp/prueba -name "*.html"); do
+            perl -0pi -e 's#<head>#<head><meta name="robots" content="noindex">#' "$f"
+            perl -0pi -e 's#(<body[^>]*>)#$1<div style="position:fixed;top:0;left:0;right:0;z-index:2147483647;background:\#b45309;color:\#fff;font:600 12px/1.6 system-ui,sans-serif;text-align:center;pointer-events:none">VISTA PREVIA · rama '"$RAMA"' · no es la versión oficial · usa la base REAL</div>#' "$f"
+          done
+          cd gp
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Vista previa · rama $RAMA · fuente $GITHUB_SHA" || { echo "sin cambios"; exit 0; }
+          git push origin gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

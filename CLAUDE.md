@@ -192,6 +192,22 @@ versión que tocaste y ajústalo.
 
 ---
 
+## 5b. Vista previa para diseño y formato (29/11/2026 · decisión del dueño)
+
+Para cambios de **diseño, formato o pantallas nuevas**, no publiques a ciegas:
+
+1. Sube tu **rama** (cualquier rama que no sea `main`). El robot `vista-previa.yml` la compila
+   **sin pruebas** (~1 min) y la deja en **https://intesgo.app/prueba/** (Sistema Web en
+   **https://intesgo.app/prueba/home/**), con una cinta naranja «VISTA PREVIA».
+2. Pásale el enlace al dueño para que lo vea en el celular. Cada ajuste = otro push a la
+   misma rama = nueva vista previa en ~1 min.
+3. Cuando el dueño lo aprueba: pruebas del área (§3), PR y fusión a `main` → publicación
+   oficial con **todas** las pruebas (8 máquinas a la vez, ~2½–3 min).
+
+Reglas: `/prueba/` usa la **misma base de datos de producción** (lo que se guarde ahí es real:
+avísalo si la pantalla escribe). Tiene un service worker mudo (no toca la caché oficial). La
+publicación oficial borra `/prueba/`. Una sola vista previa a la vez: la última rama que subió.
+
 ## 6. Autonomía en cambios de código (flujo completo, sin pedir fusión)
 
 Para **cambios de código** (apps `.html`, `sw.js`, `scripts/`, `pruebas/`, y la documentación
@@ -278,7 +294,8 @@ alcance, hace el cambio en las apps, valida y lleva a producción con el flujo c
 1. Español claro (Ecuador). 2. React en un solo HTML, sin vanilla y sin CDN nuevos.
 3. Sincroniza con `main` antes de empezar. 4. Grande/ambiguo → pregunta; pequeño/claro →
 hazlo. 5. Tras cada cambio: `node scripts/compilar.js` y **las pruebas del área tocada** (la batería
-completa la corre el robot al fusionar; §3).
+completa la corre el robot al fusionar; §3). Para diseño/formato: **vista previa** en
+intesgo.app/prueba/ subiendo la rama (§5b).
 6. Al publicar: sube `VERSION` (HTML) y `CACHE` (`sw.js`), y **actualiza los arneses de
 versión/diseño en el mismo cambio**. 7. Cambios de código: **flujo completo sin pedir fusión**
 (crear → probar → fusionar → publicar → confirmar el deploy). 8. **La base no es tarea de
