@@ -5,10 +5,12 @@
 > No re-listar como pendiente lo que el dueño ya dio por resuelto.
 
 ## Versiones publicadas (29/11/2026)
-- Sistema Web **b259** · caché **freelance-v373** · freelance-completo v488 · Comisionista v198 · socio v64 · proveedor v79 · transportista v39.
+- Sistema Web **b260** · caché **freelance-v374** · freelance-completo v488 · Comisionista v198 · socio v64 · proveedor v79 · transportista v39.
 - Robot: pruebas en 8 máquinas (~1¾ min por publicación). Vista previa: push a cualquier rama → intesgo.app/prueba/ (~1 min).
 
 ## Lo último que se hizo (29/11/2026)
+- Comisiones (Sistema Web, b260): opción A aprobada — filtros rectangulares año/mes/proveedor/estado/Real-Estimado, 4 cifras, tabla mes → cliente → factura; pestañas Comisiones + Rentabilidad; barra de desplazamiento oscura en todo el Sistema Web.
+- Base: 335 comisiones históricas de San Agustín (`COM-HIST-…`, sub FRL-RR) con columna `fuente_monto` real/estimado y nota; 109 marcadas Pagadas según las NC.
 - Pedidos (Sistema Web): buscador por palabras sueltas, en cualquier orden y sin tildes (b259).
 - Base: 335 ventas históricas de Piladora San Agustín cargadas en Pedidos como **historial cerrado**
   (`origen_canal='historico_whatsapp'`, N.º `FA-SA-<factura>`, sub_id FRL-RR): no tocan cartera ni comisiones.
@@ -18,6 +20,7 @@
 - Tiempos: regla de pruebas por área, robot en 8 partes, pruebas con esbuild, mapa del Sistema Web, vista previa.
 
 ## Pendientes abiertos
+- Comisiones: los montos «estimado» (tarifa $1,20/qq hasta ago-2025, $2,50 desde sep-2025, +$1 contado) se corrigen con los reportes reales de San Agustín cuando lleguen. Mayo–julio 2026 en Comisiones son datos DEMO.
 - **Pedido PED-2026-000004 (Castillo, 27/08):** dice 1.000 qq y factura «001002005869» (no existe); real = SA 2962 (450 qq) + Berman 106 (50 qq).
   Infla Cartera ($38.000 vencido) y su comisión ($1.000 vs $2.250 del reporte de SA). Corregir con aprobación del dueño (Cowork/base).
 - Enlazar en `facturas_prov_historico` el pedido de FREELANCE que corresponde (PED-000001 ↔ 2897, PED-000004 ↔ 2962) — propuesto, sin respuesta.
