@@ -60,8 +60,12 @@
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:'Inter',system-ui,sans-serif;background:#f0f2f5;color:#1a1a2e}
   .num{font-family:'Space Grotesk','Inter',sans-serif}
-  ::-webkit-scrollbar{width:9px;height:9px}
-  ::-webkit-scrollbar-thumb{background:#cdd5de;border-radius:6px}
+  /* SCROLL_OSCURO · 29/11/2026 · pedido del dueño: la barra no se distinguía. Oscura y más ancha. */
+  ::-webkit-scrollbar{width:13px;height:13px}
+  ::-webkit-scrollbar-track{background:#e3e7ea}
+  ::-webkit-scrollbar-thumb{background:#1f2a30;border-radius:6px;border:2px solid #e3e7ea}
+  ::-webkit-scrollbar-thumb:hover{background:#000}
+  html{scrollbar-color:#1f2a30 #e3e7ea}
   button:active:not([disabled]){transform:translateY(1px)}
   /* PED_NUMERO_Y_MODAL · realce suave de la fila de pedido (clic abre el modal de solo lectura) */
   .ped-cabecera:hover,.ped-cabecera:focus-visible{background:#F7FAFC}
@@ -582,7 +586,7 @@ const ordUso = (cat, lista) => {
 /* ══ SELLO DE VERSIÓN ══
    Formato del proyecto: "Versión DD mmm YYYY bN · descripción".
    Se muestra al pie del menú lateral para saber siempre qué copia se está probando. */
-const VERSION = { n:"259", fecha:"29 nov 2026", desc:"Pedidos · el buscador ahora encuentra al cliente aunque escribas las palabras sueltas o en otro orden: «PEDRO CASTILLO» encuentra a «Pedro Rodrigo Castillo Rosero», y no importan las tildes («yanez» encuentra «Yánez»). Sigue buscando también por N.º de pedido, factura, RUC, proveedor y vendedor. No cambió ningún permiso ni otra pantalla." };
+const VERSION = { n:"260", fecha:"29 nov 2026", desc:"Comisiones · ahora se ven todos los meses desde sep-2024 (antes se cortaba en 300 comisiones). Mes a mes suma la columna «De eso, estimado». En la pestaña Comisiones cada una dice si su monto es Real (lo reporta la piladora) o Estimado (tarifa por quintal, a revisar), con su nota; filtro Real/Estimado, fecha completa y «Ver más». Rediseño opción A: una sola barra de filtros (año, mes, proveedor, estado, real/estimado), 4 cifras que siguen al filtro y tabla por mes que se abre en clientes y facturas; pestañas Comisiones y Rentabilidad; arriba más compacto; barra de desplazamiento oscura en todo el Sistema Web. No cambió ningún permiso." };
 if(typeof window!=="undefined") window.__APPVER = VERSION.n;
 
 /* ══ AYUDA POR MÓDULO (campanilla del encabezado) ══
@@ -19660,8 +19664,8 @@ function ComisionesWeb({ usuario }) {
         const { data: s } = await window.supa.auth.getSession();
         if (!s || !s.session) return;
         const { data, error } = await window.supa.from("comisiones")
-          .select("com_id,ped_id,sub_id,monto,f_gen,f_cli_pago,f_conf,f_pago,es_demo,pedidos(cli_id,prov_cod,clientes(nombre,razon_social,tipo,ruc),proveedores(nombre)),usuarios(nombre)")   /* NOMBRE_CLIENTE_INTEGRIDAD · razon_social,tipo,ruc para el nombre canónico */
-          .order("f_gen", { ascending: false }).limit(300);
+          .select("com_id,ped_id,sub_id,monto,f_gen,f_cli_pago,f_conf,f_pago,es_demo,fuente_monto,nota,pedidos(cli_id,prov_cod,clientes(nombre,razon_social,tipo,ruc),proveedores(nombre)),usuarios(nombre)")   /* NOMBRE_CLIENTE_INTEGRIDAD · razon_social,tipo,ruc para el nombre canónico · COM_HIST · fuente_monto/nota */
+          .order("f_gen", { ascending: false }).limit(5000);   /* COM_HIST · antes 300: con el histórico de San Agustín (sep-2024 en adelante) se cortaban los meses viejos */
         if (error || !data || !data.length) return;
         setComReg(data.map(c => ({
           id: c.com_id, pedido: c.ped_id || "—",
@@ -19672,6 +19676,7 @@ function ComisionesWeb({ usuario }) {
           fGen: (c.f_gen || "").slice(0, 10), fCliPago: c.f_cli_pago ? c.f_cli_pago.slice(0, 10) : null,
           fConf: c.f_conf ? c.f_conf.slice(0, 10) : null, fPago: c.f_pago ? c.f_pago.slice(0, 10) : null,
           demo: !!c.es_demo,
+          fuente: c.fuente_monto || null, nota: c.nota || "",   /* COM_HIST · real (lo reporta la piladora) / estimado (tarifa por qq, a revisar) */
         })));
         setFuenteCom("vivo");
       } catch (e) {}
@@ -19828,9 +19833,13 @@ function ComisionesWeb({ usuario }) {
   );
 
   // ═══ Pestañas: Mes a mes · Comisiones (ciclo de vida) · Rentabilidad (la vista original) ═══
-  const [cTab, setCTab] = useState("mes");
+  const [cTab, setCTab] = useState("coms");   /* COM_A · «Comisiones» junta Mes a mes + lista */
+  const [abiertos, setAbiertos] = useState({});   /* COM_A · meses/clientes abiertos */
   const [fProv, setFProv] = useState("todos");
   const [fEst, setFEst] = useState("todas");
+  const [fFue, setFFue] = useState("todas");   /* COM_HIST · Real / Estimado */
+  const [fMes, setFMes] = useState("todos");   /* COM_MES · filtro por mes (AAAA-MM) en la pestaña Comisiones */
+  const [fAnio, setFAnio] = useState("todos"); /* COM_MES · filtro por año en Mes a mes */
   const r2c = n => Math.round(n*100)/100;
   const estadoCom = (c) => c.fPago ? "pagada" : c.fConf ? "liberada" : c.fCliPago ? "cliente_pago" : "generada";
   const EST_COM = {
@@ -19850,98 +19859,120 @@ function ComisionesWeb({ usuario }) {
     </div>
   );
 
-  const vistaMes = () => {
-    const mesActual = new Date().toISOString().slice(0,7);
-    const meses = [...new Set(comReg.flatMap(c => [c.fGen, c.fConf, c.fPago].filter(Boolean).map(f=>f.slice(0,7))))].sort().reverse();
-    const fila = (m) => ({
-      m,
-      gen: r2c(comReg.filter(c=>c.fGen.slice(0,7)===m).reduce((s,c)=>s+c.monto,0)),
-      lib: r2c(comReg.filter(c=>c.fConf && c.fConf.slice(0,7)===m).reduce((s,c)=>s+c.monto,0)),
-      pag: r2c(comReg.filter(c=>c.fPago && c.fPago.slice(0,7)===m).reduce((s,c)=>s+c.monto,0)),
-      pend: r2c(comReg.filter(c=>c.fGen.slice(0,7)===m && !c.fPago).reduce((s,c)=>s+c.monto,0)),
-    });
-    const filas = meses.map(fila);
-    const actual = filas.find(f=>f.m===mesActual) || { gen:0, pag:0 };
-    const libPorCobrar = r2c(comReg.filter(c=>c.fConf && !c.fPago).reduce((s,c)=>s+c.monto,0));
-    const enEspera = r2c(comReg.filter(c=>!c.fConf && !c.fPago).reduce((s,c)=>s+c.monto,0));
-    const GM = "minmax(140px,1fr) 105px 105px 105px 135px 92px";
-    return (
-      <div>
-        <div style={{ display:"flex", gap:10, flexWrap:"wrap", marginBottom:16 }}>
-          <div className="anim-subir" style={{ flex:"1 1 170px", background:"#fff", border:`1px solid ${COLOR.border}`, borderRadius:12, padding:"13px 15px" }}>
-            <p style={{ fontSize:11.5, color:COLOR.muted, fontWeight:700, marginBottom:6 }}>Tendencia · generado por mes</p>
-            <Spark vals={[...filas].reverse().map(f=>f.gen)} w={150} h={34}/>
-            <p style={{ fontSize:10.5, color:COLOR.muted, marginTop:4 }}>{filas.length} mes(es) · toca la tabla para el detalle</p>
-          </div>
-          {tarjetaC("Generado este mes", money(actual.gen), mesTxt(mesActual), COLOR.teal)}
-          {tarjetaC("Liberado · por pagar", money(libPorCobrar), "El proveedor ya confirmó", COLOR.blue)}
-          {tarjetaC("En espera de confirmación", money(enEspera), "Ni el cobro ni el depósito liberan", "#b07d1a")}
-          {tarjetaC("Pagado este mes", money(actual.pag), "Ya en tu bolsillo", COLOR.green)}
-        </div>
-        <div style={{ background:"#fff", border:`1px solid ${COLOR.border}`, borderRadius:12, overflow:"hidden" }}>
-          <div style={{ display:"grid", gridTemplateColumns:GM, gap:10, padding:"11px 16px", background:"#F7F9FB", borderBottom:`1px solid ${COLOR.border}`, fontSize:11, fontWeight:700, color:COLOR.muted, textTransform:"uppercase", letterSpacing:.3 }}>
-            <span>Mes</span><span style={{textAlign:"right"}}>Generadas</span><span style={{textAlign:"right"}}>Liberadas</span><span style={{textAlign:"right"}}>Pagadas</span><span style={{textAlign:"right"}}>Pendiente del mes</span><span style={{textAlign:"center"}}>vs anterior</span>
-          </div>
-          {filas.map((f,i) => {
-            const ant = filas[i+1];
-            const dif = ant && ant.gen>0 ? Math.round((f.gen-ant.gen)/ant.gen*100) : null;
-            return (
-              <div key={f.m} style={{ display:"grid", gridTemplateColumns:GM, gap:10, alignItems:"center", padding:"12px 16px", borderTop: i>0?`1px solid ${COLOR.border}`:"none", background: f.m===mesActual?COLOR.tealLight:"#fff" }}>
-                <span style={{ fontSize:13, fontWeight:800 }}>{mesTxt(f.m)}{f.m===mesActual?" · en curso":""}</span>
-                <b className="num" style={{ textAlign:"right", color:COLOR.teal }}>{money(f.gen)}</b>
-                <b className="num" style={{ textAlign:"right", color:COLOR.blue }}>{money(f.lib)}</b>
-                <b className="num" style={{ textAlign:"right", color:COLOR.green }}>{money(f.pag)}</b>
-                <b className="num" style={{ textAlign:"right", color:f.pend>0?"#b07d1a":COLOR.muted }}>{f.pend>0?money(f.pend):"—"}</b>
-                <span className="num" style={{ textAlign:"center", fontSize:12.5, fontWeight:800, color: dif===null?COLOR.muted:dif>=0?COLOR.green:"#c0392b" }}>{dif===null?"—":(dif>=0?"↑ ":"↓ ")+Math.abs(dif)+"%"}</span>
-              </div>
-            );
-          })}
-        </div>
+  /* COM_A · 29/11/2026 · Opción A aprobada por el dueño: una sola barra de filtros (año, mes,
+     proveedor, estado y monto Real/Estimado), 4 cifras que siguen al filtro y una tabla por mes que
+     se abre en clientes y luego en sus facturas. Junta las antiguas pestañas «Mes a mes» y
+     «Comisiones» (un dato, un lugar). Botones/selectores rectangulares (radio 6), sin píldoras. */
+  const vistaA = () => {
+    const anioMes = (c) => (c.fGen || "").slice(0, 7);
+    const aniosA = [...new Set(comReg.map(c => anioMes(c).slice(0, 4)).filter(Boolean))].sort().reverse();
+    const provsA = [...new Set(comReg.map(c => c.prov))].filter(Boolean).sort();
+    const base = comReg.filter(c => (fProv === "todos" || c.prov === fProv)
+      && (fEst === "todas" || estadoCom(c) === fEst)
+      && (fFue === "todas" || (fFue === "estimado" ? c.fuente === "estimado" : c.fuente !== "estimado")));
+    const mesesDisp = [...new Set(base.map(anioMes).filter(m => m && (fAnio === "todos" || m.slice(0, 4) === fAnio)))].sort().reverse();
+    const L = base.filter(c => (fAnio === "todos" || anioMes(c).slice(0, 4) === fAnio) && (fMes === "todos" || anioMes(c) === fMes));
+    const suma = (arr, f) => r2c(arr.filter(f || (() => true)).reduce((t, c) => t + c.monto, 0));
+    const tot = { gen: suma(L), est: suma(L, c => c.fuente === "estimado"), pag: suma(L, c => !!c.fPago), pend: suma(L, c => !c.fPago) };
+    const meses = [...new Set(L.map(anioMes))].sort().reverse();
+    const mesActual = new Date().toISOString().slice(0, 7);
+    const fechaC = (f) => f ? f.split("-").reverse().join("/") : "—";
+    const abrir = (k) => setAbiertos(a => ({ ...a, [k]: !a[k] }));
+    const sel = { height:34, border:`1px solid ${COLOR.border}`, borderRadius:6, padding:"0 10px", fontSize:12.5, fontWeight:600, background:"#fff", color:COLOR.text, cursor:"pointer" };
+    const G = "minmax(220px,1.6fr) 70px 115px 115px 115px 115px";
+    const celda = { textAlign:"right" };
+    const filaTot = (o) => [
+      <b key="g" className="num" style={{ ...celda, color:COLOR.teal }}>{money(o.gen)}</b>,
+      <span key="e" className="num" style={{ ...celda, fontWeight:700, color:o.est>0?"#b45309":COLOR.muted }}>{o.est>0?money(o.est):"—"}</span>,
+      <span key="p" className="num" style={{ ...celda, fontWeight:700, color:o.pag>0?COLOR.green:COLOR.muted }}>{o.pag>0?money(o.pag):"—"}</span>,
+      <b key="d" className="num" style={{ ...celda, color:o.pend>0?"#b07d1a":COLOR.muted }}>{o.pend>0?money(o.pend):"—"}</b>,
+    ];
+    const totDe = (arr) => ({ gen: suma(arr), est: suma(arr, c => c.fuente === "estimado"), pag: suma(arr, c => !!c.fPago), pend: suma(arr, c => !c.fPago) });
+    const cifra = (t, v, color) => (
+      <div style={{ flex:"1 1 150px", background:"#fff", border:`1px solid ${COLOR.border}`, borderRadius:8, padding:"7px 12px" }}>
+        <p style={{ fontSize:10.5, fontWeight:700, color:COLOR.muted, textTransform:"uppercase", letterSpacing:.4, margin:0 }}>{t}</p>
+        <p className="num" style={{ fontSize:17, fontWeight:800, color, margin:"2px 0 0" }}>{money(v)}</p>
       </div>
     );
-  };
-
-  const vistaComs = () => {
-    const provsC = [...new Set(comReg.map(c=>c.prov))];
-    const lista = comReg.filter(c => (fProv==="todos"||c.prov===fProv) && (fEst==="todas"||estadoCom(c)===fEst));
-    const GL = "76px 86px minmax(160px,1.3fr) minmax(120px,1fr) 92px minmax(210px,1.6fr) 96px";
     return (
       <div>
-        <div style={{ display:"flex", gap:8, marginBottom:12, flexWrap:"wrap", alignItems:"center" }}>
-          <span style={{ ...chipC(fuenteCom==="vivo"?COLOR.green:"#8a8a95"), flexShrink:0 }}>
-            {fuenteCom==="vivo" ? "🟢 Datos vivos de la base" : "⚪ Demo local · inicia sesión para datos vivos"}</span>
-          {["todos",...provsC].map(p => (
-            <button key={p} onClick={()=>setFProv(p)} style={{ border:"none", cursor:"pointer", borderRadius:20, padding:"7px 13px", fontSize:12, fontWeight:700, background: fProv===p?COLOR.tealDark:"#f3f5f7", color: fProv===p?"#fff":COLOR.muted }}>{p==="todos"?"Todos los proveedores":p}</button>
-          ))}
+        <div style={{ display:"flex", gap:8, flexWrap:"wrap", alignItems:"center", marginBottom:10 }}>
+          <select id="com-anio" aria-label="Año" value={fAnio} onChange={e => { setFAnio(e.target.value); setFMes("todos"); }} style={sel}>
+            <option value="todos">Todos los años</option>{aniosA.map(a => <option key={a} value={a}>{a}</option>)}
+          </select>
+          <select id="com-mes" aria-label="Mes" value={fMes} onChange={e => setFMes(e.target.value)} style={sel}>
+            <option value="todos">Todos los meses</option>{mesesDisp.map(m => <option key={m} value={m}>{mesTxt(m)}</option>)}
+          </select>
+          <select id="com-prov" aria-label="Proveedor" value={fProv} onChange={e => setFProv(e.target.value)} style={sel}>
+            <option value="todos">Todos los proveedores</option>{provsA.map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+          <select id="com-estado" aria-label="Estado" value={fEst} onChange={e => setFEst(e.target.value)} style={sel}>
+            <option value="todas">Todos los estados</option><option value="generada">Generadas</option><option value="cliente_pago">En espera</option><option value="liberada">Liberadas</option><option value="pagada">Pagadas</option>
+          </select>
+          <select id="com-monto" aria-label="Monto" value={fFue} onChange={e => setFFue(e.target.value)} style={sel}>
+            <option value="todas">Real y estimado</option><option value="real">Solo reales</option><option value="estimado">Solo estimados (a revisar)</option>
+          </select>
           <span style={{ flex:1 }} />
-          {[["todas","Todas"],["generada","Generadas"],["cliente_pago","En espera"],["liberada","Liberadas"],["pagada","Pagadas"]].map(([k,t]) => (
-            <button key={k} onClick={()=>setFEst(k)} style={{ border:"none", cursor:"pointer", borderRadius:20, padding:"7px 12px", fontSize:11.5, fontWeight:700, background: fEst===k?COLOR.tealDark:"#f3f5f7", color: fEst===k?"#fff":COLOR.muted }}>{t}</button>
-          ))}
+          <span style={{ fontSize:11.5, color: fuenteCom==="vivo"?COLOR.green:COLOR.muted, fontWeight:700 }}>{fuenteCom==="vivo" ? "Datos vivos de la base" : "Demo local · inicia sesión para datos vivos"}</span>
         </div>
-        <div style={{ background:"#fff", border:`1px solid ${COLOR.border}`, borderRadius:12, overflow:"hidden" }}>
-          <div style={{ display:"grid", gridTemplateColumns:GL, gap:10, padding:"11px 16px", background:"#F7F9FB", borderBottom:`1px solid ${COLOR.border}`, fontSize:11, fontWeight:700, color:COLOR.muted, textTransform:"uppercase", letterSpacing:.3 }}>
-            <span>Comisión</span><span>Pedido</span><span>Cliente · Proveedor</span><span>Vendedor</span><span>Generada</span><span>Ciclo de vida</span><span style={{textAlign:"right"}}>Monto</span>
-          </div>
-          {lista.length===0 && <p style={{ fontSize:13, color:COLOR.muted, padding:"14px 16px", margin:0 }}>Sin comisiones en este filtro.</p>}
-          {lista.map((c,i) => {
-            const e = EST_COM[estadoCom(c)];
-            return (
-              <div key={c.id} style={{ display:"grid", gridTemplateColumns:GL, gap:10, alignItems:"center", padding:"11px 16px", borderTop: i>0?`1px solid ${COLOR.border}`:"none", fontSize:12.5 }}>
-                <b className="num">{c.id}<ChipDemo si={c.demo}/></b>
-                <span className="num" style={{ fontWeight:700 }}>{c.pedido}</span>
-                <div><p style={{ margin:0, fontWeight:700 }}>{c.cliente}</p><p style={{ margin:0, fontSize:10.5, color:COLOR.muted }}>{c.prov}</p></div>
-                <span style={{ color:COLOR.muted }}>{c.sub}</span>
-                <span className="num" style={{ color:COLOR.muted }}>{c.fGen.slice(5)}</span>
-                <div>
-                  <span style={chipC(e.c)}>{e.t}</span>
-                  <p className="num" style={{ margin:"3px 0 0", fontSize:10, color:COLOR.muted }}>
-                    gen {c.fGen.slice(5)} · cliente {c.fCliPago?c.fCliPago.slice(5):"—"} · confirmó {c.fConf?c.fConf.slice(5):"—"} · pago {c.fPago?c.fPago.slice(5):"—"}
-                  </p>
+        <div style={{ display:"flex", gap:8, flexWrap:"wrap", marginBottom:10 }}>
+          {cifra("Generado", tot.gen, COLOR.teal)}
+          {cifra("De eso, estimado", tot.est, "#b45309")}
+          {cifra("Pagado", tot.pag, COLOR.green)}
+          {cifra("Pendiente", tot.pend, "#b07d1a")}
+        </div>
+        <div style={{ background:"#fff", border:`1px solid ${COLOR.border}`, borderRadius:8, overflowX:"auto" }}>
+          <div style={{ minWidth:760 }}>
+            <div style={{ display:"grid", gridTemplateColumns:G, gap:10, padding:"8px 14px", background:"#F7F9FB", borderBottom:`1px solid ${COLOR.border}`, fontSize:10.5, fontWeight:700, color:COLOR.muted, textTransform:"uppercase", letterSpacing:.3 }}>
+              <span>Mes · cliente · factura</span><span style={celda}>Fact.</span><span style={celda}>Generadas</span><span style={celda} title="Calculado por tarifa por quintal: hay que revisarlo">De eso, estimado</span><span style={celda}>Pagadas</span><span style={celda}>Pendiente</span>
+            </div>
+            {meses.length === 0 && <p style={{ fontSize:13, color:COLOR.muted, padding:"12px 14px", margin:0 }}>Sin comisiones con estos filtros.</p>}
+            {meses.map((m, i) => {
+              const cm = L.filter(c => anioMes(c) === m);
+              const abiertoM = !!abiertos[m];
+              const clientes = [...new Set(cm.map(c => c.cliente))].map(n => ({ n, arr: cm.filter(c => c.cliente === n) }))
+                .sort((a, b) => suma(b.arr) - suma(a.arr));
+              return (
+                <div key={m} style={{ borderTop: i>0?`1px solid ${COLOR.border}`:"none" }}>
+                  <div role="button" tabIndex={0} onClick={() => abrir(m)} onKeyDown={e => { if (e.key === "Enter") abrir(m); }}
+                    style={{ display:"grid", gridTemplateColumns:G, gap:10, alignItems:"center", padding:"7px 14px", cursor:"pointer", fontSize:12.5, background: abiertoM?COLOR.tealLight:(m===mesActual?"#f6fbfa":"#fff") }}>
+                    <span style={{ fontWeight:800 }}>{abiertoM?"▾ ":"▸ "}{mesTxt(m)}{m===mesActual?" · en curso":""}</span>
+                    <span className="num" style={{ ...celda, color:COLOR.muted }}>{cm.length}</span>
+                    {filaTot(totDe(cm))}
+                  </div>
+                  {abiertoM && clientes.map(({ n, arr }) => {
+                    const kc = m + "|" + n, abiertoC = !!abiertos[kc];
+                    return (
+                      <div key={kc}>
+                        <div role="button" tabIndex={0} onClick={() => abrir(kc)} onKeyDown={e => { if (e.key === "Enter") abrir(kc); }}
+                          style={{ display:"grid", gridTemplateColumns:G, gap:10, alignItems:"center", padding:"5px 14px 5px 30px", cursor:"pointer", fontSize:12.5, borderTop:`1px solid ${COLOR.border}`, background: abiertoC?"#f6fbfa":"#fff" }}>
+                          <span style={{ fontWeight:700, minWidth:0 }}>{abiertoC?"▾ ":"▸ "}{n}</span>
+                          <span className="num" style={{ ...celda, color:COLOR.muted }}>{arr.length}</span>
+                          {filaTot(totDe(arr))}
+                        </div>
+                        {abiertoC && arr.map(c => {
+                          const e = EST_COM[estadoCom(c)];
+                          return (
+                            <div key={c.id} style={{ display:"grid", gridTemplateColumns:G, gap:10, alignItems:"start", padding:"5px 14px 6px 50px", fontSize:12, borderTop:`1px dashed ${COLOR.border}` }}>
+                              <div style={{ minWidth:0 }}>
+                                <p style={{ margin:0 }}><b className="num">{fechaC(c.fGen)}</b> · <span className="num">{c.pedido}</span> · <span style={{ color:e.c, fontWeight:700 }}>{e.t}</span>{c.fPago ? <span style={{ color:COLOR.muted }}> · pagada {fechaC(c.fPago)}</span> : null}<ChipDemo si={c.demo}/></p>
+                                {c.nota ? <p style={{ margin:"2px 0 0", fontSize:10.5, color:"#5b6470" }}>{c.nota}</p> : null}
+                              </div>
+                              <span style={celda}>{c.fuente ? <span style={{ display:"inline-block", padding:"2px 7px", borderRadius:5, fontSize:10.5, fontWeight:700, background:(c.fuente==="real"?COLOR.green:"#b45309")+"1f", color:c.fuente==="real"?COLOR.green:"#b45309" }}>{c.fuente==="real"?"Real":"Estimado"}</span> : null}</span>
+                              <b className="num" style={{ ...celda, color:COLOR.teal }}>{money(c.monto)}</b>
+                              <span className="num" style={{ ...celda, color:COLOR.muted }}>{c.fuente==="estimado"?money(c.monto):"—"}</span>
+                              <span className="num" style={{ ...celda, color:COLOR.muted }}>{c.fPago?money(c.monto):"—"}</span>
+                              <span className="num" style={{ ...celda, color:COLOR.muted }}>{!c.fPago?money(c.monto):"—"}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
                 </div>
-                <b className="num" style={{ textAlign:"right", fontSize:13.5, color:e.c }}>{money(c.monto)}</b>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </div>
     );
@@ -19949,19 +19980,19 @@ function ComisionesWeb({ usuario }) {
 
   return (
     <div>
-      <div style={{ padding:"22px 28px 0", maxWidth:1200, margin:"0 auto" }}>
+      <div style={{ padding:"8px 20px 0", maxWidth:1200, margin:"0 auto" }}>   {/* COM_A · más compacto arriba */}
         {/* WEB-01 · título, icono y ayuda ahora en la cabecera (AYUDA_SECCION.comisiones) */}
-        <div style={{ display:"flex", gap:6, borderBottom:`2px solid ${COLOR.border}`, marginTop:14, flexWrap:"wrap" }}>
-          {[["mes","Mes a mes"],["coms","Comisiones"],["renta","Rentabilidad"]].map(([k,t])=>(
+        <div style={{ display:"flex", gap:6, borderBottom:`2px solid ${COLOR.border}`, marginTop:2, flexWrap:"wrap" }}>
+          {[["coms","Comisiones"],["renta","Rentabilidad"]].map(([k,t])=>(
             <button key={k} onClick={()=>setCTab(k)}
-              style={{ border:"none", background:"transparent", cursor:"pointer", padding:"10px 16px", fontSize:14, fontWeight:700,
+              style={{ border:"none", background:"transparent", cursor:"pointer", padding:"8px 16px", fontSize:14, fontWeight:700,
                 color: cTab===k?COLOR.tealDark:COLOR.muted, borderBottom: cTab===k?`3px solid ${COLOR.teal}`:"3px solid transparent", marginBottom:-2 }}>{t}</button>
           ))}
         </div>
       </div>
       {cTab==="renta" ? vistaRenta() : (
-        <div style={{ padding:"16px 28px 40px", maxWidth:1200, margin:"0 auto" }}>
-          {cTab==="mes" ? vistaMes() : vistaComs()}
+        <div style={{ padding:"10px 20px 30px", maxWidth:1200, margin:"0 auto" }}>
+          {vistaA()}
         </div>
       )}
     </div>
