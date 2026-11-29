@@ -12,7 +12,7 @@ ok(h1===3, "solo quedan 3 <h1> en el Sistema Web (cabecera, ingreso, historial) 
 ok(!/<h1 style=\{\{ fontSize:24/.test(web), "no quedan <h1> internos de 24px (los títulos duplicados)");
 
 /* la cabecera recibe y pinta el icono de la sección */
-ok(/function Header\(\{ titulo, sub, accion, ayuda, icon \}\)/.test(web), "la cabecera recibe el icono de la sección");
+ok(/function Header\(\{ titulo, sub, accion, ayuda, icon/.test(web), "la cabecera recibe el icono de la sección");
 ok(/<Header icon=\{actualOk\.icon\}/.test(web), "el icono de la sección se pasa a la cabecera");
 ok(/\{icon \? icon \+ " " : ""\}\{titulo\}/.test(web), "la cabecera pinta el icono antes del título");
 
