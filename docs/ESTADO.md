@@ -5,7 +5,8 @@
 > No re-listar como pendiente lo que el dueño ya dio por resuelto.
 
 ## Versiones publicadas (29/11/2026)
-- Sistema Web **b262** · caché **freelance-v376** · freelance-completo v488 · Comisionista v198 · socio v64 · proveedor v79 · transportista v39.
+- Sistema Web **b263** · caché **freelance-v377** · freelance-completo v488 · Comisionista v198 · socio v64 · proveedor v79 · transportista v39.
+- Historial San Agustín (Sistema Web, b263, opción 1 en las tres): Clientes › tarjeta «Por recuperar» (`HIST_CLIENTES`, `histClientesWeb`, `estadoRecuperarWeb`, `TablaRecuperarWeb`: 3+ compras y más del doble de su ritmo sin comprar, mín. 30 días; excluye nombres del equipo de oficina); ficha con Lo que compra, Último precio, Promedio por compra y Comisión generada; ranking desde el historial si el maestro no trae compras. Comisiones › «Estado de cuenta» (`ECTA_SA`): imagen mes a mes + PDF con detalle, solo lo pendiente y según el filtro de proveedor. Base (aprobado 29/11): teléfono/correo de 40 clientes CLI-040..088 desde sus facturas SA.
 - Robot: pruebas en 8 máquinas (~1¾ min por publicación). Vista previa: push a cualquier rama → intesgo.app/prueba/ (~1 min).
 
 ## Lo último que se hizo (29/11/2026)

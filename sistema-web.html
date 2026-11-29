@@ -588,7 +588,7 @@ const ordUso = (cat, lista) => {
 /* ══ SELLO DE VERSIÓN ══
    Formato del proyecto: "Versión DD mmm YYYY bN · descripción".
    Se muestra al pie del menú lateral para saber siempre qué copia se está probando. */
-const VERSION = { n:"262", fecha:"29 nov 2026", desc:"Abajo, pestañas de los módulos abiertos como las hojas de Excel (barra oscura igual al menú, opción 2): tocar una vuelve a esa pantalla y la × la cierra. Se quitó la barra de los 5 más usados. El menú lateral ya no muestra barras de desplazamiento. No cambió ningún permiso." };
+const VERSION = { n:"263", fecha:"29 nov 2026", desc:"Clientes: cuarta tarjeta «Por recuperar» con la lista de los que dejaron de comprar (WhatsApp y ficha); la ficha suma lo que compra, último precio, promedio por compra y comisión generada. Comisiones: botón «Estado de cuenta» con imagen mes a mes y PDF para la piladora. No cambió ningún permiso." };
 if(typeof window!=="undefined") window.__APPVER = VERSION.n;
 
 /* ══ AYUDA POR MÓDULO (campanilla del encabezado) ══
@@ -19703,7 +19703,7 @@ function ComisionesWeb({ usuario }) {
         const { data: s } = await window.supa.auth.getSession();
         if (!s || !s.session) return;
         const { data, error } = await window.supa.from("comisiones")
-          .select("com_id,ped_id,sub_id,monto,f_gen,f_cli_pago,f_conf,f_pago,es_demo,fuente_monto,nota,pedidos(cli_id,prov_cod,clientes(nombre,razon_social,tipo,ruc),proveedores(nombre)),usuarios(nombre)")   /* NOMBRE_CLIENTE_INTEGRIDAD · razon_social,tipo,ruc para el nombre canónico · COM_HIST · fuente_monto/nota */
+          .select("com_id,ped_id,sub_id,monto,f_gen,f_cli_pago,f_conf,f_pago,es_demo,fuente_monto,nota,pedidos(cli_id,prov_cod,numero_pedido,clientes(nombre,razon_social,tipo,ruc),proveedores(nombre)),usuarios(nombre)")   /* NOMBRE_CLIENTE_INTEGRIDAD · razon_social,tipo,ruc para el nombre canónico · COM_HIST · fuente_monto/nota */
           .order("f_gen", { ascending: false }).limit(5000);   /* COM_HIST · antes 300: con el histórico de San Agustín (sep-2024 en adelante) se cortaban los meses viejos */
         if (error || !data || !data.length) return;
         setComReg(data.map(c => ({
@@ -19715,6 +19715,7 @@ function ComisionesWeb({ usuario }) {
           fGen: (c.f_gen || "").slice(0, 10), fCliPago: c.f_cli_pago ? c.f_cli_pago.slice(0, 10) : null,
           fConf: c.f_conf ? c.f_conf.slice(0, 10) : null, fPago: c.f_pago ? c.f_pago.slice(0, 10) : null,
           demo: !!c.es_demo,
+          num: (c.pedidos && c.pedidos.numero_pedido) || c.ped_id || "—",   /* ECTA_SA · número de factura/pedido para el estado de cuenta */
           fuente: c.fuente_monto || null, nota: c.nota || "",   /* COM_HIST · real (lo reporta la piladora) / estimado (tarifa por qq, a revisar) */
         })));
         setFuenteCom("vivo");
@@ -19874,6 +19875,7 @@ function ComisionesWeb({ usuario }) {
   // ═══ Pestañas: Mes a mes · Comisiones (ciclo de vida) · Rentabilidad (la vista original) ═══
   const [cTab, setCTab] = useState("coms");   /* COM_A · «Comisiones» junta Mes a mes + lista */
   const [abiertos, setAbiertos] = useState({});   /* COM_A · meses/clientes abiertos */
+  const [ecta, setEcta] = useState(null);   /* ECTA_SA · estado de cuenta listo para enviar a la piladora */
   const [fProv, setFProv] = useState("todos");
   const [fEst, setFEst] = useState("todas");
   const [fFue, setFFue] = useState("todas");   /* COM_HIST · Real / Estimado */
@@ -19926,6 +19928,84 @@ function ComisionesWeb({ usuario }) {
       </div>
     );
   };
+  /* ECTA_SA · 29/11/2026 · opción 1 aprobada por el dueño: «Estado de cuenta» arma una imagen mes a
+     mes de lo que la piladora aún no paga (respeta el filtro de proveedor; los demás filtros no), lista
+     para WhatsApp, y un PDF con el detalle factura por factura. Solo lee: no escribe nada. */
+  const armarEstadoCuenta = () => {
+    const anioMes = (c) => (c.fGen || "").slice(0, 7);
+    const pend = comReg.filter(c => !c.fPago && (fProv === "todos" || c.prov === fProv) && c.monto > 0);
+    if (!pend.length) { alert("No hay comisiones pendientes con ese proveedor."); return; }
+    const meses = [...new Set(pend.map(anioMes))].filter(Boolean).sort().reverse().map(m => {
+      const arr = pend.filter(c => anioMes(c) === m);
+      return { m, n: arr.length, monto: r2c(arr.reduce((t, c) => t + c.monto, 0)), est: arr.some(c => c.fuente === "estimado") };
+    });
+    const total = r2c(pend.reduce((t, c) => t + c.monto, 0));
+    const titulo = fProv === "todos" ? "Todas las piladoras" : fProv;
+    const hoyTxt = new Date().toLocaleDateString("es-EC", { day:"2-digit", month:"2-digit", year:"numeric" });
+    /* imagen: 1080 px de ancho, alto según los meses; el tipo de documento arriba en grande */
+    const W = 1080, filaH = 46, top = 250, H = top + 60 + meses.length*filaH + 190;
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const g = cv.getContext("2d");
+    const F = (peso, tam) => `${peso} ${tam}px Inter, "Segoe UI", Arial, sans-serif`;
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, W, H);
+    g.fillStyle = "#2f7a58"; g.fillRect(0, 0, W, 14);
+    g.fillStyle = "#2f7a58"; g.font = F(800, 26); g.fillText("ESTADO DE CUENTA · COMISIONES", 60, 78);
+    g.fillStyle = "#17242a"; g.font = F(800, 48); g.fillText(titulo.toUpperCase().slice(0, 34), 60, 138);
+    g.fillStyle = "#6b7785"; g.font = F(500, 24); g.fillText("Asesor comercial · al " + hoyTxt + " · " + pend.length + " factura(s) pendientes", 60, 182);
+    const cols = [60, 470, 700, 1020];
+    g.font = F(700, 20); g.fillStyle = "#6b7785";
+    g.fillText("MES", cols[0], top); g.textAlign = "right"; g.fillText("FACTURAS", cols[2]-90, top); g.fillText("PENDIENTE", cols[3], top); g.textAlign = "left";
+    g.strokeStyle = "#dfe5e8"; g.lineWidth = 2; g.beginPath(); g.moveTo(60, top+16); g.lineTo(W-60, top+16); g.stroke();
+    meses.forEach((x, i) => {
+      const y = top + 16 + (i+1)*filaH - 12;
+      if (i % 2) { g.fillStyle = "#f6f8f9"; g.fillRect(60, y-32, W-120, filaH); }
+      g.fillStyle = "#17242a"; g.font = F(600, 24); g.fillText(mesTxt(x.m) + (x.est ? "  *" : ""), cols[0]+8, y);
+      g.textAlign = "right"; g.font = F(500, 24); g.fillText(String(x.n), cols[2]-90, y);
+      g.font = F(700, 24); g.fillStyle = "#b07d1a"; g.fillText(money(x.monto), cols[3]-8, y); g.textAlign = "left";
+    });
+    const yT = top + 16 + meses.length*filaH + 30;
+    g.strokeStyle = "#17242a"; g.lineWidth = 3; g.beginPath(); g.moveTo(60, yT); g.lineTo(W-60, yT); g.stroke();
+    g.fillStyle = "#17242a"; g.font = F(700, 28); g.fillText("Pendiente por pagar", 60, yT+56);
+    g.textAlign = "right"; g.fillStyle = "#b07d1a"; g.font = F(800, 46); g.fillText(money(total), W-60, yT+60); g.textAlign = "left";
+    g.fillStyle = "#8a949c"; g.font = F(500, 19);
+    g.fillText(meses.some(x => x.est) ? "* Mes con valores calculados por tarifa por quintal: se corrigen con su reporte." : "Valores según su reporte de comisiones.", 60, yT+110);
+    g.fillText("El detalle factura por factura va en el PDF.", 60, yT+138);
+    setEcta({ png: cv.toDataURL("image/png"), titulo, hoyTxt, meses, total, pend });
+  };
+  const ectaArchivo = (nombre) => `Estado de cuenta comisiones - ${ecta.titulo} - ${ecta.hoyTxt.replace(/\//g, "-")}${nombre}`;
+  const ectaCompartirImagen = async () => {
+    try {
+      const blob = await (await fetch(ecta.png)).blob();
+      const archivo = new File([blob], ectaArchivo(".png"), { type: "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [archivo] })) { await navigator.share({ files: [archivo], title: "Estado de cuenta · comisiones" }); return; }
+    } catch (e) { if (e && e.name === "AbortError") return; }
+    const a = document.createElement("a"); a.href = ecta.png; a.download = ectaArchivo(".png"); document.body.appendChild(a); a.click(); a.remove();
+  };
+  const ectaPdf = () => {
+    if (!window.jspdf) { alert("El generador de PDF aún está cargando; intenta de nuevo en unos segundos."); return; }
+    const doc = new window.jspdf.jsPDF();
+    const t = (x) => String(x).replace(/[^\x20-\x7EáéíóúÁÉÍÓÚñÑüÜ·]/g, "");
+    const VERDE = [47,122,88], GRIS = [107,119,133], R = { halign:"right" };
+    doc.setFont("helvetica","bold"); doc.setFontSize(10); doc.setTextColor(...VERDE); doc.text("ESTADO DE CUENTA · COMISIONES", 14, 16);
+    doc.setFontSize(18); doc.setTextColor(23,36,42); doc.text(t(ecta.titulo.toUpperCase()), 14, 25);
+    doc.setFont("helvetica","normal"); doc.setFontSize(9.5); doc.setTextColor(...GRIS);
+    doc.text(t(`Asesor comercial · al ${ecta.hoyTxt} · ${ecta.pend.length} factura(s) pendientes`), 14, 31);
+    doc.autoTable({ startY: 37, margin:{ left:14, right:14 }, theme:"grid", styles:{ font:"helvetica", fontSize:9, cellPadding:2.2 },
+      headStyles:{ fillColor:VERDE, textColor:255 }, head:[["Mes","Facturas","Pendiente"]],
+      body: ecta.meses.map(x => [t(mesTxt(x.m) + (x.est ? " *" : "")), { content:String(x.n), styles:R }, { content:money(x.monto), styles:R }])
+        .concat([[{ content:"Pendiente por pagar", colSpan:2, styles:{ fontStyle:"bold" } }, { content:money(ecta.total), styles:{ ...R, fontStyle:"bold" } }]]) });
+    doc.setFontSize(8.5); doc.setTextColor(...GRIS);
+    doc.text("* Valores calculados por tarifa por quintal: se corrigen con su reporte.", 14, doc.lastAutoTable.finalY + 6);
+    doc.addPage();
+    doc.setFont("helvetica","bold"); doc.setFontSize(11); doc.setTextColor(...VERDE); doc.text("DETALLE FACTURA POR FACTURA", 14, 16);
+    const det = [...ecta.pend].sort((a, b) => (b.fGen||"").localeCompare(a.fGen||""));
+    doc.autoTable({ startY: 21, margin:{ left:14, right:14 }, theme:"grid", styles:{ font:"helvetica", fontSize:8, cellPadding:1.8 },
+      headStyles:{ fillColor:VERDE, textColor:255 }, head:[["Fecha","Factura","Cliente","Comisión","Fuente"]],
+      body: det.map(c => [(c.fGen||"").split("-").reverse().join("/"), t(c.num || c.pedido), t(c.cliente).slice(0, 42), { content:money(c.monto), styles:R }, c.fuente === "estimado" ? "estimado" : "su reporte"]) });
+    const archivo = new File([doc.output("blob")], ectaArchivo(".pdf"), { type:"application/pdf" });
+    if (navigator.canShare && navigator.canShare({ files:[archivo] })) navigator.share({ files:[archivo], title:"Estado de cuenta · comisiones" }).catch(() => {});
+    else doc.save(ectaArchivo(".pdf"));
+  };
   const vistaA = () => {
     const anioMes = (c) => (c.fGen || "").slice(0, 7);
     const aniosA = [...new Set(comReg.map(c => anioMes(c).slice(0, 4)).filter(Boolean))].sort().reverse();
@@ -19968,9 +20048,25 @@ function ComisionesWeb({ usuario }) {
           <select id="com-monto" aria-label="Monto" value={fFue} onChange={e => setFFue(e.target.value)} style={sel}>
             <option value="todas">Real y estimado</option><option value="real">Solo reales</option><option value="estimado">Solo estimados (a revisar)</option>
           </select>
+          <button type="button" id="com-ecta" onClick={armarEstadoCuenta} title="Imagen y PDF de lo que la piladora aún no paga"
+            style={{ height:34, border:`1px solid ${COLOR.teal}`, borderRadius:6, padding:"0 12px", fontSize:12.5, fontWeight:700, background:COLOR.teal, color:"#fff", cursor:"pointer", display:"inline-flex", alignItems:"center", gap:6 }}>
+            <Ico name="fileText" size={15} color="#fff" />Estado de cuenta</button>
           <span style={{ flex:1 }} />
           <span style={{ fontSize:11.5, color: fuenteCom==="vivo"?COLOR.green:COLOR.muted, fontWeight:700 }}>{fuenteCom==="vivo" ? "Datos vivos de la base" : "Demo local · inicia sesión para datos vivos"}</span>
         </div>
+        {ecta && (
+          <div onClick={() => setEcta(null)} style={{ position:"fixed", inset:0, background:"rgba(15,25,35,.5)", display:"flex", alignItems:"center", justifyContent:"center", zIndex:300, padding:20 }}>
+            <div role="dialog" aria-label="Estado de cuenta" onClick={e => e.stopPropagation()} style={{ background:"#fff", borderRadius:12, width:520, maxWidth:"100%", maxHeight:"92vh", overflowY:"auto", padding:"16px 18px" }}>
+              <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:10 }}>
+                <b style={{ fontSize:15 }}>Estado de cuenta · {ecta.titulo}</b><span style={{ flex:1 }} />
+                <button type="button" onClick={ectaCompartirImagen} style={{ height:32, borderRadius:6, border:"none", background:COLOR.teal, color:"#fff", fontWeight:700, padding:"0 12px", cursor:"pointer" }}>Imagen</button>
+                <button type="button" onClick={ectaPdf} style={{ height:32, borderRadius:6, border:`1px solid ${COLOR.teal}`, background:"#fff", color:COLOR.tealDark, fontWeight:700, padding:"0 12px", cursor:"pointer" }}>PDF</button>
+                <button type="button" onClick={() => setEcta(null)} style={{ height:32, borderRadius:6, border:`1px solid ${COLOR.border}`, background:"#fff", fontWeight:700, padding:"0 12px", cursor:"pointer" }}>Cerrar</button>
+              </div>
+              <img src={ecta.png} alt="Estado de cuenta de comisiones" style={{ width:"100%", border:`1px solid ${COLOR.border}`, borderRadius:8 }} />
+            </div>
+          </div>
+        )}
         <div style={{ background:"#fff", border:`1px solid ${COLOR.border}`, borderRadius:8, overflowX:"auto" }}>
           <div style={{ minWidth:760 }}>
             <div style={{ display:"grid", gridTemplateColumns:G, gap:10, padding:"8px 14px", background:"#F7F9FB", borderBottom:`1px solid ${COLOR.border}`, fontSize:10.5, fontWeight:700, color:COLOR.muted, textTransform:"uppercase", letterSpacing:.3 }}>
@@ -22229,6 +22325,93 @@ function veredictoCliente(c, R) {
   return { ok:true };
 }
 
+/* ═══ HIST_CLIENTES · 29/11/2026 · opción 1 aprobada por el dueño ═══
+   Historial de compra por cliente a partir de pedidos + pedido_items + comisiones (los 335
+   pedidos históricos de San Agustín ya están fechados con su factura). Solo lectura.
+   «Por recuperar»: cliente con 3 compras o más que lleva más del doble de su ritmo sin
+   comprar (mínimo 30 días). Enfriando ≤120 días · Dormido ≤365 · Perdido más de un año. */
+const fechaDmaHist = (f) => { const t = String(f||"").slice(0,10); return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t.split("-").reverse().join("/") : "—"; };
+function histClientesWeb(A) {
+  const H = {};
+  if (!A) return H;
+  const hoy = new Date(hoyECWeb()+"T12:00:00");
+  const dias = (a, b) => Math.round((new Date(a+"T12:00:00") - new Date(b+"T12:00:00"))/86400000);
+  const pedCli = {}, pedFecha = {};
+  (A.peds||[]).forEach(p => { if (p.es_demo || p.estado==="anulado" || !p.cli_id) return;
+    const f = String(p.creado||"").slice(0,10); if (!f) return; pedCli[p.ped_id] = p.cli_id; pedFecha[p.ped_id] = f;
+    const h = H[p.cli_id] || (H[p.cli_id] = { fechas:[], qqTotal:0, valor:0, nConItems:0, prods:{}, pres:{}, peds:{}, comision:0, comPend:0 });
+    h.fechas.push(f); h.peds[p.ped_id] = 0; });
+  (A.items||[]).forEach(i => { const cli = pedCli[i.ped_id]; if (!cli || i.es_demo) return; const h = H[cli];
+    const qq = Number(i.cantidad_qq)||0, pr = Number(i.precio_usd)||0;
+    h.qqTotal += qq; h.valor += qq*pr; h.peds[i.ped_id] = (h.peds[i.ped_id]||0) + qq;
+    const nom = String(i.descripcion||"").replace(/\b(QUINTAL(ES)?|ARROBAS?|QQ|ARR|SACOS?|FUNDAS?)\b/gi,"").replace(/\s+/g," ").trim();
+    if (nom) h.prods[nom] = (h.prods[nom]||0) + qq;
+    if (i.pres_cod) h.pres[i.pres_cod] = true;
+    const f = pedFecha[i.ped_id];
+    if (pr > 0 && (!h.ultFecha || f > h.ultFecha || (f === h.ultFecha && i.pres_cod === "QQ"))) { h.ultFecha = f; h.ultPrecio = pr; } });
+  (A.coms||[]).forEach(c => { const cli = pedCli[c.ped_id]; if (!cli || c.es_demo) return;
+    const m = Number(c.monto)||0; H[cli].comision += m; if (!c.f_pago) H[cli].comPend += m; });
+  Object.values(H).forEach(h => {
+    h.fechas.sort().reverse(); h.n = h.fechas.length; h.ult = h.fechas[0];
+    h.diasDesde = dias(hoyECWeb(), h.ult);
+    const span = h.n > 1 ? dias(h.fechas[0], h.fechas[h.n-1]) : 0;
+    h.cada = h.n > 1 ? Math.round(span/(h.n-1)) : null;
+    h.qqMes = Math.round(h.qqTotal / Math.max(1, span/30));
+    h.nConItems = Object.values(h.peds).filter(q => q > 0).length;
+    const top = Object.entries(h.prods).sort((a,b) => b[1]-a[1])[0];
+    h.producto = top ? top[0].toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase()) : null;
+    const P = { QQ:"quintal", ARR:"arroba", L10:"funda de 10 lb" };
+    h.presentaciones = Object.keys(h.pres).map(k => P[k] || k.toLowerCase()).join(" y ") || null;
+    h.valor = Math.round(h.valor*100)/100; h.comision = Math.round(h.comision*100)/100; h.comPend = Math.round(h.comPend*100)/100;
+  });
+  return H;
+}
+function estadoRecuperarWeb(h) {
+  if (!h || h.n < 3 || h.cada == null) return null;
+  if (h.diasDesde <= Math.max(30, 2*h.cada)) return null;
+  return h.diasDesde <= 120 ? "enfriando" : h.diasDesde <= 365 ? "dormido" : "perdido";
+}
+const telWaEc = (t) => { let d = String(t||"").replace(/\D/g,""); if (!d) return null;
+  if (d.startsWith("593")) return d; if (d.startsWith("0")) d = d.slice(1); return d.length >= 8 ? "593"+d : null; };
+function TablaRecuperarWeb({ lista, onFicha }) {
+  if (!lista) return <p style={{ fontSize:13, color:COLOR.muted, margin:"6px 0 16px" }}>Cargando el historial…</p>;
+  if (!lista.length) return <p style={{ fontSize:13, color:COLOR.muted, margin:"6px 0 16px" }}>Ningún cliente por recuperar: todos compran a su ritmo.</p>;
+  const G = [["enfriando","Enfriando · hasta 120 días","#8a6d1d","#fdf3dc"],["dormido","Dormido · 121 a 365 días",COLOR.red,COLOR.red+"18"],["perdido","Perdido · más de un año","#5b6772","#eceff2"]];
+  const th = { fontSize:10.5, fontWeight:700, color:COLOR.muted, textTransform:"uppercase", letterSpacing:.3, padding:"8px 10px", textAlign:"left", borderBottom:`1px solid ${COLOR.border}`, whiteSpace:"nowrap" };
+  const td = { padding:"6px 10px", borderBottom:`1px solid ${COLOR.border}`, fontSize:12.5 };
+  const n = { textAlign:"right", fontVariantNumeric:"tabular-nums" };
+  const btn = { fontSize:11.5, fontWeight:700, border:`1px solid ${COLOR.border}`, borderRadius:6, padding:"3px 8px", background:"#fff", cursor:"pointer", marginRight:4, whiteSpace:"nowrap" };
+  return (
+    <div style={{ background:COLOR.card, border:`1px solid ${COLOR.border}`, borderRadius:8, overflowX:"auto", marginBottom:16 }}>
+      <table style={{ borderCollapse:"collapse", width:"100%", minWidth:720 }}>
+        <thead><tr><th style={th}>Cliente</th><th style={th}>Última compra</th><th style={{...th,...n}}>Hace</th><th style={{...th,...n}}>Compraba cada</th><th style={{...th,...n}}>qq al mes</th><th style={th}>Estado</th><th style={th}>Acción</th></tr></thead>
+        <tbody>
+          {G.map(([k, t, col, fondo]) => { const L = lista.filter(x => x.est === k); if (!L.length) return null; return (
+            <React.Fragment key={k}>
+              <tr><td colSpan={7} style={{ ...td, fontSize:11, fontWeight:800, color:COLOR.muted, letterSpacing:.3, background:"#F7F9FB" }}>{t.toUpperCase()} · {L.length}</td></tr>
+              {L.map(({ c, h }) => { const tel = telWaEc(c.telefono || c.telefono2); return (
+                <tr key={c.id}>
+                  <td style={{ ...td, fontWeight:700 }}>{nombreCortoCliente(c)}</td>
+                  <td style={td} className="num">{fechaDmaHist(h.ult)}</td>
+                  <td style={{ ...td, ...n, whiteSpace:"nowrap" }}>{h.diasDesde} días</td>
+                  <td style={{ ...td, ...n, whiteSpace:"nowrap" }}>{h.cada} días</td>
+                  <td style={{ ...td, ...n }}>{h.qqMes.toLocaleString("es-EC")}</td>
+                  <td style={td}><span style={{ fontSize:11, fontWeight:700, borderRadius:5, padding:"1px 6px", color:col, background:fondo, whiteSpace:"nowrap" }}>{t.split(" ·")[0]}</span></td>
+                  <td style={{ ...td, whiteSpace:"nowrap" }}>
+                    {tel ? <button type="button" style={{ ...btn, color:COLOR.tealDark }}
+                             onClick={() => window.open("https://wa.me/"+tel+"?text="+encodeURIComponent("Hola, "+nombreCortoCliente(c)+". ¿Cómo está? Le escribimos para ver si necesita arroz esta semana."), "_blank")}>WhatsApp</button>
+                         : <span style={{ ...btn, color:COLOR.muted, borderStyle:"dashed", cursor:"default" }}>Sin teléfono</span>}
+                    <button type="button" style={{ ...btn, color:COLOR.tealDark }} onClick={() => onFicha(c.id)}>Ficha</button>
+                  </td>
+                </tr>); })}
+            </React.Fragment>); })}
+        </tbody>
+      </table>
+      <p style={{ fontSize:11.5, color:COLOR.muted, margin:0, padding:"8px 12px" }}>Entra el cliente con 3 compras o más que lleva más del doble de su ritmo sin comprar (mínimo 30 días). Ordenado por los quintales al mes que compraba.</p>
+    </div>
+  );
+}
+
 function ClientesWeb({ usuario, navegar }) {
   /* DISENO_CLIENTES_ERP */
   const money = n => "$" + Number(n).toLocaleString("es-EC",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -22331,15 +22514,24 @@ function ClientesWeb({ usuario, navegar }) {
       /* CREDITO_POR_PILADORA_WEB · se agregan prov_cod a la cartera y dos lecturas
          (lineas_credito, proveedores) para el desglose por piladora. Un rol sin permiso
          a lineas_credito recibe [] (leer traga el error) y la ficha se ve como hoy. */
-      const [peds, cart, cobs, usrs, lineas, provs] = await Promise.all([
-        leer("pedidos", "ped_id,cli_id,sub_id,creado,estado,es_demo"),
+      /* HIST_CLIENTES · 29/11/2026 · también los renglones de los pedidos y sus comisiones (solo
+         lectura) para «Por recuperar» y las tarjetas de compra de la ficha. Sin permiso → []. */
+      const leerN = (tabla, cols, n) => {
+        try { return window.supa.from(tabla).select(cols).limit(n)
+          .then(r => (r && r.data) || []).catch(() => []); }
+        catch (e) { return Promise.resolve([]); }
+      };
+      const [peds, cart, cobs, usrs, lineas, provs, items, coms] = await Promise.all([
+        leerN("pedidos", "ped_id,cli_id,sub_id,creado,estado,es_demo", 10000),
         leer("cartera_cliente", "cli_id,doc,monto,vence,estado,es_demo,prov_cod"),
         leer("cobros", "cli_id,factura,monto,anulado,es_demo"),
-        leer("usuarios", "usr_id,nombre"),
+        leer("usuarios", "usr_id,nombre,rol"),
         leer("lineas_credito", "cli_id,prov_cod,cupo,plazo,max_facturas,estado,vigente_hasta"),
         leer("proveedores", "prov_cod,nombre"),
+        leerN("pedido_items", "ped_id,descripcion,prod_id,cantidad_qq,precio_usd,pres_cod,es_demo", 20000),
+        leerN("comisiones", "ped_id,monto,f_pago,es_demo", 10000),
       ]);
-      if (activo) setApoyo({ peds, cart, cobs, usrs, lineas, provs });
+      if (activo) setApoyo({ peds, cart, cobs, usrs, lineas, provs, items, coms });
     })();
     return () => { activo = false; };
   }, []);
@@ -22523,6 +22715,20 @@ function ClientesWeb({ usuario, navegar }) {
     onVolver={()=>setAbierto(null)} onInicio={()=>{ setAbierto(null); setSeleccionado(null); setBusca(""); }} onAgregar={agregarVinculo} onEditar={()=>setEditando(cli)} />;
 
   const aCredito = clientes.filter(c => (c.condicionPago==="Crédito" || c.estadoCredito && c.estadoCredito!=="Contado")).length;
+  /* HIST_CLIENTES · 29/11/2026 (opción 1 aprobada por el dueño) · lo que dice el historial de
+     pedidos de cada cliente (incluye los históricos de San Agustín, fechados con su factura).
+     Solo lectura: nada se guarda. */
+  const [verRecuperar, setVerRecuperar] = useState(false);
+  const histCli = React.useMemo(() => histClientesWeb(apoyo), [apoyo]);
+  const recuperar = React.useMemo(() => {
+    if (!apoyo) return null;
+    const normN = t => String(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
+    /* facturas a nombre de alguien del equipo de oficina no son un cliente que se pierde */
+    const internos = new Set((apoyo.usrs||[]).filter(u => ["freelance","logistica","financiero","admin"].includes(u.rol)).map(u => normN(u.nombre)));
+    return clientes.map(c => ({ c, h: histCli[c.id] })).filter(x => x.h && !internos.has(normN(x.c.nombre)) && !internos.has(normN(x.c.razonSocial)))
+      .map(x => ({ ...x, est: estadoRecuperarWeb(x.h) })).filter(x => x.est)
+      .sort((a, b) => b.h.qqMes - a.h.qqMes);
+  }, [apoyo, histCli, clientes]);
   const bloqueados = clientes.filter(c=>c.bloqueado).length;
 
   // Resultados del buscador (solo cuando se escribe algo)
@@ -22553,8 +22759,13 @@ function ClientesWeb({ usuario, navegar }) {
     const conCompras = clientes.filter(x => (Number(x.comprasTotales)||0) > 0)
       .sort((a,b) => (Number(b.comprasTotales)||0) - (Number(a.comprasTotales)||0));
     const pos = conCompras.findIndex(x => x.id === c.id);
-    const ranking = (Number(c.comprasTotales)||0) <= 0 ? null
+    let ranking = (Number(c.comprasTotales)||0) <= 0 ? null
       : { pos: pos+1, de: conCompras.length };
+    /* HIST_CLIENTES · sin compras acumuladas en el maestro, el puesto sale del historial de pedidos */
+    if (!ranking && histCli[c.id] && histCli[c.id].valor > 0) {
+      const orden = Object.keys(histCli).filter(k => histCli[k].valor > 0).sort((a,b) => histCli[b].valor - histCli[a].valor);
+      ranking = { pos: orden.indexOf(c.id)+1, de: orden.length };
+    }
 
     if (!A) return { cargando:true, disponible, cupo, ranking, lineasCred: [] };
 
@@ -22640,6 +22851,15 @@ function ClientesWeb({ usuario, navegar }) {
           <p style={{ fontSize:11, color:COLOR.muted, textTransform:"uppercase", letterSpacing:.3 }}>Bloqueados</p>
           <p className="num" style={{ fontSize:22, fontWeight:800, color:COLOR.red }}>{bloqueados}</p>
         </div>
+        {/* HIST_CLIENTES · cuarta tarjeta: al tocarla sale la lista debajo del buscador */}
+        <button type="button" onClick={() => setVerRecuperar(v => !v)} aria-pressed={verRecuperar}
+          title="Clientes que llevan más del doble de su ritmo sin comprar"
+          style={{ flex:"1 1 120px", textAlign:"left", cursor:"pointer", background:COLOR.card, borderRadius:12, padding:"12px 16px",
+            border:`1px solid ${verRecuperar ? COLOR.red : COLOR.border}`, boxShadow: verRecuperar ? `0 0 0 1px ${COLOR.red}` : "none", font:"inherit" }}>
+          <p style={{ fontSize:11, color:COLOR.muted, textTransform:"uppercase", letterSpacing:.3 }}>Por recuperar</p>
+          <p className="num" style={{ fontSize:22, fontWeight:800, color:COLOR.red }}>{recuperar ? recuperar.length : "…"}</p>
+          {recuperar && recuperar.length > 0 && <p className="num" style={{ fontSize:11, color:COLOR.muted }}>{Math.round(recuperar.reduce((t,x)=>t+x.h.qqMes,0)).toLocaleString("es-EC")} qq al mes</p>}
+        </button>
       </div>
       </>)}
 
@@ -22672,8 +22892,9 @@ function ClientesWeb({ usuario, navegar }) {
                 </div>
               )}
             </div>
-            {busca.trim()==="" && <p style={{ fontSize:12, color:COLOR.muted, marginTop:8 }}>Empieza a escribir para encontrar un cliente.</p>}
+            {busca.trim()==="" && !verRecuperar && <p style={{ fontSize:12, color:COLOR.muted, marginTop:8 }}>Empieza a escribir para encontrar un cliente.</p>}
           </div>
+          {verRecuperar && <TablaRecuperarWeb lista={recuperar} onFicha={id => { setSeleccionado(id); setVerRecuperar(false); }} />}
 
           {!soloLectura && <button onClick={()=>setEditando({})} style={{ padding:"11px 20px", borderRadius:10, border:`1.5px solid ${COLOR.teal}`, background:"#fff", color:COLOR.teal, cursor:"pointer", fontSize:14, fontWeight:700 }}>+ Nuevo cliente</button>}
         </>
@@ -22765,6 +22986,13 @@ function ClientesWeb({ usuario, navegar }) {
                   {dato("userCheck", "Lo atendió",
                         R.cargando ? "—" : (R.vendedor || (c.dueno==="freelance" ? "Freelance (directo)" : c.dueno || "Sin asignar")),
                         R.cargando ? null : R.ultima ? "en su último pedido" : "asignado en la ficha")}
+                  {/* HIST_CLIENTES · lo que compra, último precio, promedio por compra y comisión que generó */}
+                  {(() => { const H = histCli[c.id]; if (R.cargando || !H || !H.qqTotal) return null; return (<>
+                    {dato("package", "Lo que compra", H.producto || "—", H.presentaciones || null)}
+                    {dato("tag", "Último precio", H.ultPrecio ? money(H.ultPrecio)+" / qq" : "—", H.ultFecha ? "en su compra del "+fechaDmaHist(H.ultFecha) : null)}
+                    {dato("scale", "Promedio por compra", Math.round(H.qqTotal / Math.max(1, H.nConItems)).toLocaleString("es-EC")+" qq", Math.round(H.qqTotal).toLocaleString("es-EC")+" qq en total")}
+                    {H.comision > 0 && dato("chart", "Comisión generada", money(H.comision), H.comPend > 0 ? money(H.comPend)+" pendiente" : "toda pagada", null)}
+                  </>); })()}
                 </div>
 
                 {/* CREDITO_POR_PILADORA_WEB · desglose de cupo/usado/disponible por piladora (solo
