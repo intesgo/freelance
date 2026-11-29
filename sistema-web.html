@@ -582,7 +582,7 @@ const ordUso = (cat, lista) => {
 /* ══ SELLO DE VERSIÓN ══
    Formato del proyecto: "Versión DD mmm YYYY bN · descripción".
    Se muestra al pie del menú lateral para saber siempre qué copia se está probando. */
-const VERSION = { n:"259", fecha:"29 nov 2026", desc:"Pedidos · el buscador ahora encuentra al cliente aunque escribas las palabras sueltas o en otro orden: «PEDRO CASTILLO» encuentra a «Pedro Rodrigo Castillo Rosero», y no importan las tildes («yanez» encuentra «Yánez»). Sigue buscando también por N.º de pedido, factura, RUC, proveedor y vendedor. No cambió ningún permiso ni otra pantalla." };
+const VERSION = { n:"260", fecha:"29 nov 2026", desc:"Comisiones · ahora se ven todos los meses desde sep-2024 (antes se cortaba en 300 comisiones). Mes a mes suma la columna «De eso, estimado». En la pestaña Comisiones cada una dice si su monto es Real (lo reporta la piladora) o Estimado (tarifa por quintal, a revisar), con su nota; filtro Real/Estimado, fecha completa y «Ver más». No cambió ningún permiso." };
 if(typeof window!=="undefined") window.__APPVER = VERSION.n;
 
 /* ══ AYUDA POR MÓDULO (campanilla del encabezado) ══
@@ -19660,8 +19660,8 @@ function ComisionesWeb({ usuario }) {
         const { data: s } = await window.supa.auth.getSession();
         if (!s || !s.session) return;
         const { data, error } = await window.supa.from("comisiones")
-          .select("com_id,ped_id,sub_id,monto,f_gen,f_cli_pago,f_conf,f_pago,es_demo,pedidos(cli_id,prov_cod,clientes(nombre,razon_social,tipo,ruc),proveedores(nombre)),usuarios(nombre)")   /* NOMBRE_CLIENTE_INTEGRIDAD · razon_social,tipo,ruc para el nombre canónico */
-          .order("f_gen", { ascending: false }).limit(300);
+          .select("com_id,ped_id,sub_id,monto,f_gen,f_cli_pago,f_conf,f_pago,es_demo,fuente_monto,nota,pedidos(cli_id,prov_cod,clientes(nombre,razon_social,tipo,ruc),proveedores(nombre)),usuarios(nombre)")   /* NOMBRE_CLIENTE_INTEGRIDAD · razon_social,tipo,ruc para el nombre canónico · COM_HIST · fuente_monto/nota */
+          .order("f_gen", { ascending: false }).limit(5000);   /* COM_HIST · antes 300: con el histórico de San Agustín (sep-2024 en adelante) se cortaban los meses viejos */
         if (error || !data || !data.length) return;
         setComReg(data.map(c => ({
           id: c.com_id, pedido: c.ped_id || "—",
@@ -19672,6 +19672,7 @@ function ComisionesWeb({ usuario }) {
           fGen: (c.f_gen || "").slice(0, 10), fCliPago: c.f_cli_pago ? c.f_cli_pago.slice(0, 10) : null,
           fConf: c.f_conf ? c.f_conf.slice(0, 10) : null, fPago: c.f_pago ? c.f_pago.slice(0, 10) : null,
           demo: !!c.es_demo,
+          fuente: c.fuente_monto || null, nota: c.nota || "",   /* COM_HIST · real (lo reporta la piladora) / estimado (tarifa por qq, a revisar) */
         })));
         setFuenteCom("vivo");
       } catch (e) {}
@@ -19831,6 +19832,8 @@ function ComisionesWeb({ usuario }) {
   const [cTab, setCTab] = useState("mes");
   const [fProv, setFProv] = useState("todos");
   const [fEst, setFEst] = useState("todas");
+  const [fFue, setFFue] = useState("todas");   /* COM_HIST · Real / Estimado */
+  const [nVer, setNVer] = useState(60);        /* COM_HIST · «Ver más» de 60 en 60 */
   const r2c = n => Math.round(n*100)/100;
   const estadoCom = (c) => c.fPago ? "pagada" : c.fConf ? "liberada" : c.fCliPago ? "cliente_pago" : "generada";
   const EST_COM = {
@@ -19856,6 +19859,7 @@ function ComisionesWeb({ usuario }) {
     const fila = (m) => ({
       m,
       gen: r2c(comReg.filter(c=>c.fGen.slice(0,7)===m).reduce((s,c)=>s+c.monto,0)),
+      est: r2c(comReg.filter(c=>c.fGen.slice(0,7)===m && c.fuente==="estimado").reduce((s,c)=>s+c.monto,0)),   /* COM_HIST */
       lib: r2c(comReg.filter(c=>c.fConf && c.fConf.slice(0,7)===m).reduce((s,c)=>s+c.monto,0)),
       pag: r2c(comReg.filter(c=>c.fPago && c.fPago.slice(0,7)===m).reduce((s,c)=>s+c.monto,0)),
       pend: r2c(comReg.filter(c=>c.fGen.slice(0,7)===m && !c.fPago).reduce((s,c)=>s+c.monto,0)),
@@ -19864,7 +19868,7 @@ function ComisionesWeb({ usuario }) {
     const actual = filas.find(f=>f.m===mesActual) || { gen:0, pag:0 };
     const libPorCobrar = r2c(comReg.filter(c=>c.fConf && !c.fPago).reduce((s,c)=>s+c.monto,0));
     const enEspera = r2c(comReg.filter(c=>!c.fConf && !c.fPago).reduce((s,c)=>s+c.monto,0));
-    const GM = "minmax(140px,1fr) 105px 105px 105px 135px 92px";
+    const GM = "minmax(140px,1fr) 105px 105px 105px 105px 135px 92px";   /* COM_HIST · + columna «De eso, estimado» */
     return (
       <div>
         <div style={{ display:"flex", gap:10, flexWrap:"wrap", marginBottom:16 }}>
@@ -19880,7 +19884,7 @@ function ComisionesWeb({ usuario }) {
         </div>
         <div style={{ background:"#fff", border:`1px solid ${COLOR.border}`, borderRadius:12, overflow:"hidden" }}>
           <div style={{ display:"grid", gridTemplateColumns:GM, gap:10, padding:"11px 16px", background:"#F7F9FB", borderBottom:`1px solid ${COLOR.border}`, fontSize:11, fontWeight:700, color:COLOR.muted, textTransform:"uppercase", letterSpacing:.3 }}>
-            <span>Mes</span><span style={{textAlign:"right"}}>Generadas</span><span style={{textAlign:"right"}}>Liberadas</span><span style={{textAlign:"right"}}>Pagadas</span><span style={{textAlign:"right"}}>Pendiente del mes</span><span style={{textAlign:"center"}}>vs anterior</span>
+            <span>Mes</span><span style={{textAlign:"right"}}>Generadas</span><span style={{textAlign:"right"}} title="Parte de lo generado calculada por tarifa por quintal: hay que revisarla">De eso, estimado</span><span style={{textAlign:"right"}}>Liberadas</span><span style={{textAlign:"right"}}>Pagadas</span><span style={{textAlign:"right"}}>Pendiente del mes</span><span style={{textAlign:"center"}}>vs anterior</span>
           </div>
           {filas.map((f,i) => {
             const ant = filas[i+1];
@@ -19889,6 +19893,7 @@ function ComisionesWeb({ usuario }) {
               <div key={f.m} style={{ display:"grid", gridTemplateColumns:GM, gap:10, alignItems:"center", padding:"12px 16px", borderTop: i>0?`1px solid ${COLOR.border}`:"none", background: f.m===mesActual?COLOR.tealLight:"#fff" }}>
                 <span style={{ fontSize:13, fontWeight:800 }}>{mesTxt(f.m)}{f.m===mesActual?" · en curso":""}</span>
                 <b className="num" style={{ textAlign:"right", color:COLOR.teal }}>{money(f.gen)}</b>
+                <span className="num" style={{ textAlign:"right", fontWeight:700, color:f.est>0?"#b45309":COLOR.muted }}>{f.est>0?money(f.est):"—"}</span>
                 <b className="num" style={{ textAlign:"right", color:COLOR.blue }}>{money(f.lib)}</b>
                 <b className="num" style={{ textAlign:"right", color:COLOR.green }}>{money(f.pag)}</b>
                 <b className="num" style={{ textAlign:"right", color:f.pend>0?"#b07d1a":COLOR.muted }}>{f.pend>0?money(f.pend):"—"}</b>
@@ -19903,7 +19908,9 @@ function ComisionesWeb({ usuario }) {
 
   const vistaComs = () => {
     const provsC = [...new Set(comReg.map(c=>c.prov))];
-    const lista = comReg.filter(c => (fProv==="todos"||c.prov===fProv) && (fEst==="todas"||estadoCom(c)===fEst));
+    const lista = comReg.filter(c => (fProv==="todos"||c.prov===fProv) && (fEst==="todas"||estadoCom(c)===fEst)
+      && (fFue==="todas" || (fFue==="estimado" ? c.fuente==="estimado" : c.fuente!=="estimado")));   /* COM_HIST */
+    const fechaC = (f) => f ? f.split("-").reverse().join("/") : "—";
     const GL = "76px 86px minmax(160px,1.3fr) minmax(120px,1fr) 92px minmax(210px,1.6fr) 96px";
     return (
       <div>
@@ -19918,12 +19925,18 @@ function ComisionesWeb({ usuario }) {
             <button key={k} onClick={()=>setFEst(k)} style={{ border:"none", cursor:"pointer", borderRadius:20, padding:"7px 12px", fontSize:11.5, fontWeight:700, background: fEst===k?COLOR.tealDark:"#f3f5f7", color: fEst===k?"#fff":COLOR.muted }}>{t}</button>
           ))}
         </div>
+        <div style={{ display:"flex", gap:8, marginBottom:12, flexWrap:"wrap", alignItems:"center" }}>   {/* COM_HIST · ¿monto real o estimado? */}
+          {[["todas","Real y estimado"],["real","Solo reales"],["estimado","Solo estimados (a revisar)"]].map(([k,t]) => (
+            <button key={k} onClick={()=>{ setFFue(k); setNVer(60); }} style={{ border:"none", cursor:"pointer", borderRadius:20, padding:"7px 12px", fontSize:11.5, fontWeight:700, background: fFue===k?COLOR.tealDark:"#f3f5f7", color: fFue===k?"#fff":COLOR.text }}>{t}</button>
+          ))}
+          <span style={{ fontSize:11.5, color:COLOR.muted }}>{lista.length} comisión(es) · {money(lista.reduce((s,c)=>s+c.monto,0))}</span>
+        </div>
         <div style={{ background:"#fff", border:`1px solid ${COLOR.border}`, borderRadius:12, overflow:"hidden" }}>
           <div style={{ display:"grid", gridTemplateColumns:GL, gap:10, padding:"11px 16px", background:"#F7F9FB", borderBottom:`1px solid ${COLOR.border}`, fontSize:11, fontWeight:700, color:COLOR.muted, textTransform:"uppercase", letterSpacing:.3 }}>
             <span>Comisión</span><span>Pedido</span><span>Cliente · Proveedor</span><span>Vendedor</span><span>Generada</span><span>Ciclo de vida</span><span style={{textAlign:"right"}}>Monto</span>
           </div>
           {lista.length===0 && <p style={{ fontSize:13, color:COLOR.muted, padding:"14px 16px", margin:0 }}>Sin comisiones en este filtro.</p>}
-          {lista.map((c,i) => {
+          {lista.slice(0, nVer).map((c,i) => {
             const e = EST_COM[estadoCom(c)];
             return (
               <div key={c.id} style={{ display:"grid", gridTemplateColumns:GL, gap:10, alignItems:"center", padding:"11px 16px", borderTop: i>0?`1px solid ${COLOR.border}`:"none", fontSize:12.5 }}>
@@ -19931,17 +19944,26 @@ function ComisionesWeb({ usuario }) {
                 <span className="num" style={{ fontWeight:700 }}>{c.pedido}</span>
                 <div><p style={{ margin:0, fontWeight:700 }}>{c.cliente}</p><p style={{ margin:0, fontSize:10.5, color:COLOR.muted }}>{c.prov}</p></div>
                 <span style={{ color:COLOR.muted }}>{c.sub}</span>
-                <span className="num" style={{ color:COLOR.muted }}>{c.fGen.slice(5)}</span>
+                <span className="num" style={{ color:COLOR.muted }}>{fechaC(c.fGen)}</span>
                 <div>
                   <span style={chipC(e.c)}>{e.t}</span>
                   <p className="num" style={{ margin:"3px 0 0", fontSize:10, color:COLOR.muted }}>
                     gen {c.fGen.slice(5)} · cliente {c.fCliPago?c.fCliPago.slice(5):"—"} · confirmó {c.fConf?c.fConf.slice(5):"—"} · pago {c.fPago?c.fPago.slice(5):"—"}
                   </p>
+                  {c.nota ? <p style={{ margin:"3px 0 0", fontSize:10.5, color:"#5b6470" }}>{c.nota}</p> : null}
                 </div>
-                <b className="num" style={{ textAlign:"right", fontSize:13.5, color:e.c }}>{money(c.monto)}</b>
+                <div style={{ textAlign:"right" }}>
+                  <b className="num" style={{ fontSize:13.5, color:e.c }}>{money(c.monto)}</b>
+                  {c.fuente ? <p style={{ margin:"3px 0 0" }}><span style={chipC(c.fuente==="real"?COLOR.green:"#b45309")}>{c.fuente==="real"?"Real":"Estimado"}</span></p> : null}
+                </div>
               </div>
             );
           })}
+          {lista.length > nVer && (
+            <div style={{ padding:"12px 16px", borderTop:`1px solid ${COLOR.border}`, textAlign:"center" }}>
+              <button onClick={()=>setNVer(n=>n+60)} style={{ border:`1px solid ${COLOR.border}`, background:"#fff", borderRadius:9, padding:"8px 16px", fontSize:12.5, fontWeight:700, cursor:"pointer" }}>Ver más ({lista.length - nVer} restantes)</button>
+            </div>
+          )}
         </div>
       </div>
     );
